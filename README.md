@@ -1,6 +1,6 @@
 Flutter set up:
 
-1. Click this link to download Flutter
+1. Click this link to download Flutter Windows SDK: https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.35.4-stable.zip
 2. Extract into C:\src\
 3. Add Flutter to PATH
     Open Start Menu → search for Environment Variables.
