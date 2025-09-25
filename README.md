@@ -16,7 +16,7 @@ Flutter set up:
     Expected output: 
         Flutter 3.35.4 • Dart 3.9.2
     In the same PowerShell window run:
-        flutter config --enable-web
+        flutter config --enable-web and then
         flutter doctor
 
 
