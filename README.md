@@ -24,3 +24,5 @@ Running the app:
 
 cd into mobile:
     flutter run
+
+***To view as mobile app, run as normal and choose web browser, no additional downloads required***
