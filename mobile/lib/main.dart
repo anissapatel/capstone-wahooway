@@ -1,14 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:device_preview/device_preview.dart';
 import 'login_page.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await setup(); // Load Mapbox API key
   runApp(
     DevicePreview(
       enabled: true, // Set to false to disable Device Preview
       builder: (context) => const MyApp(),
     ),
   );
+}
+
+Future<void> setup() async {
+  await dotenv.load(fileName: ".env",);
+  MapboxOptions.setAccessToken(dotenv.env['MAPBOX_ACCESS_TOKEN']!);
 }
 
 class MyApp extends StatelessWidget {
