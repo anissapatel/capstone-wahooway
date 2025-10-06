@@ -3,6 +3,7 @@ import 'package:device_preview/device_preview.dart';
 import 'login_page.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,7 +18,11 @@ Future<void> main() async {
 
 Future<void> setup() async {
   await dotenv.load(fileName: ".env",);
-  MapboxOptions.setAccessToken(dotenv.env['MAPBOX_ACCESS_TOKEN']!);
+  // Don't set Mapbox access token on web - the package uses
+  // `bool.fromEnvironment` which isn't allowed at runtime in web builds.
+  if (!kIsWeb) {
+    MapboxOptions.setAccessToken(dotenv.env['MAPBOX_ACCESS_TOKEN']!);
+  }
 }
 
 class MyApp extends StatelessWidget {
