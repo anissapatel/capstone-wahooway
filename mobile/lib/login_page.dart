@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'user_store.dart';
 import 'signup_page.dart';
+import 'map.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -14,7 +16,7 @@ class _LoginPageState extends State<LoginPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
-  void _login() {
+  Future<void> _login() async {
     if (_formKey.currentState!.validate()) {
       bool success = UserStore.login(
         _emailController.text,
@@ -25,7 +27,16 @@ class _LoginPageState extends State<LoginPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Login successful! 🎉')),
         );
-        // TODO: Navigate to Home Page
+        // Persist login state
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('loggedIn', true);
+
+        if (!mounted) return;
+
+        // Navigate to map and replace login page
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (context) => const Map()),
+        );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Invalid credentials ❌')),

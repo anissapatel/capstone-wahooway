@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:device_preview/device_preview.dart';
 import 'map.dart';
+import 'login_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -8,10 +10,14 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await setup(); // Load Mapbox API key
+  // Determine initial route based on persisted login state
+  final prefs = await SharedPreferences.getInstance();
+  final loggedIn = prefs.getBool('loggedIn') ?? false;
+
   runApp(
     DevicePreview(
       enabled: true, // Set to false to disable Device Preview
-      builder: (context) => const MyApp(),
+      builder: (context) => MyApp(initialLoggedIn: loggedIn),
     ),
   );
 }
@@ -26,7 +32,8 @@ Future<void> setup() async {
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final bool initialLoggedIn;
+  const MyApp({super.key, this.initialLoggedIn = false});
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +46,7 @@ class MyApp extends StatelessWidget {
         primarySwatch: Colors.blue,          // App theme
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
       ),
-      home: const Map(),               
+      home: initialLoggedIn ? const Map() : const LoginPage(),               
     );
   }
 }
