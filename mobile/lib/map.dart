@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'login_page.dart';
-import 'package:geolocator/geolocator.dart' hide Position;
+import 'package:geolocator/geolocator.dart' as geolocator;
 
 class Map extends StatefulWidget {
   const Map({super.key});
@@ -35,6 +36,7 @@ class _MapState extends State<Map> {
 
   MapboxMap? mapboxMapController;
   CameraOptions? _initialCameraOptions;
+  StreamSubscription<geolocator.Position>? _positionStreamSub;
   
   @override
   Widget build(BuildContext context) {
@@ -62,30 +64,36 @@ class _MapState extends State<Map> {
     _prepareInitialCamera();
   }
 
+  @override
+  void dispose() {
+    _positionStreamSub?.cancel();
+    super.dispose();
+  }
+
   Future<void> _prepareInitialCamera() async {
     // Ensure location services are enabled on the device
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    final serviceEnabled = await geolocator.Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
       // Location services disabled; skip initial camera
       return;
     }
 
     // Check/request runtime permissions
-    LocationPermission permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
+    geolocator.LocationPermission permission = await geolocator.Geolocator.checkPermission();
+    if (permission == geolocator.LocationPermission.denied) {
+      permission = await geolocator.Geolocator.requestPermission();
     }
-    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+    if (permission == geolocator.LocationPermission.denied || permission == geolocator.LocationPermission.deniedForever) {
       // Permission not granted - skip initial camera
       return;
     }
 
     try {
-      final pos = await Geolocator.getCurrentPosition(desiredAccuracy: LocationAccuracy.best);
+      final pos = await geolocator.Geolocator.getCurrentPosition(desiredAccuracy: geolocator.LocationAccuracy.best);
       // The plugin expects CameraOptions with center as a Point object
       _initialCameraOptions = CameraOptions(
         center: Point(coordinates: Position(pos.longitude, pos.latitude)),
-        zoom: 14.0,
+        zoom: 17.0,
       );
       setState(() {});
 
@@ -98,7 +106,7 @@ class _MapState extends State<Map> {
         }
       }
     } catch (e) {
-      // ignore errors - initial camera remains null
+      // ignore errors
     }
   }
 
@@ -107,10 +115,11 @@ class _MapState extends State<Map> {
       mapboxMapController = controller;
     });
 
-    // At this point we've already requested permission in initState; enable the location puck.
+    // Enable the location puck.
     await mapboxMapController?.location.updateSettings(
       LocationComponentSettings(
         enabled: true,
+        pulsingEnabled: true,
       ),
     );
 
@@ -121,6 +130,36 @@ class _MapState extends State<Map> {
       } catch (e) {
         // ignore camera errors
       }
+    }
+
+    // Start listening to location updates and follow the user when they move.
+    try {
+      geolocator.LocationPermission permission = await geolocator.Geolocator.checkPermission();
+      if (permission == geolocator.LocationPermission.always || permission == geolocator.LocationPermission.whileInUse) {
+        final settings = geolocator.LocationSettings(
+          accuracy: geolocator.LocationAccuracy.best,
+          distanceFilter: 3, // meters - minimum movement to trigger update
+        );
+        _positionStreamSub = geolocator.Geolocator.getPositionStream(locationSettings: settings).listen((pos) async {
+          if (pos == null) return;
+          if (mapboxMapController == null) return;
+          try {
+            final cam = CameraOptions(
+              center: Point(coordinates: Position(pos.longitude, pos.latitude)),
+              zoom: _initialCameraOptions?.zoom,
+            );
+            // Smoothly animate camera to the new location to avoid jumps while walking
+            await mapboxMapController?.flyTo(
+              cam,
+              MapAnimationOptions(duration: 300, startDelay: 0),
+            );
+          } catch (e) {
+            // ignore camera errors
+          }
+        });
+      }
+    } catch (e) {
+      // ignore stream setup errors
     }
   }
 }
