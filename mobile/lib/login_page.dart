@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'user_store.dart';
+import 'firebase_auth_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'signup_page.dart';
 import 'map.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,28 +19,36 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _login() async {
     if (_formKey.currentState!.validate()) {
-      bool success = UserStore.login(
-        _emailController.text,
-        _passwordController.text,
-      );
-
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Login successful! 🎉')),
+      try {
+        await FirebaseAuthService.signIn(
+          _emailController.text.trim(),
+          _passwordController.text,
         );
-        // Persist login state
+
+        // Persist login state locally (optional)
         final prefs = await SharedPreferences.getInstance();
         await prefs.setBool('loggedIn', true);
 
         if (!mounted) return;
-
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Login successful! 🎉')),
+        );
         // Navigate to map and replace login page
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (context) => const Map()),
         );
-      } else {
+      } on FirebaseAuthException catch (e) {
+        String msg = 'Login failed';
+        if (e.code == 'user-not-found') msg = 'No user found for that email.';
+        if (e.code == 'wrong-password') msg = 'Incorrect password.';
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Invalid credentials ❌')),
+          SnackBar(content: Text('$msg (${e.code})')),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e')),
         );
       }
     }

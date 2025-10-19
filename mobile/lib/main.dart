@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'firebase_options.dart';
 import 'package:device_preview/device_preview.dart';
 import 'map.dart';
 import 'login_page.dart';
@@ -10,6 +12,10 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await setup(); // Load Mapbox API key
+  // Initialize Firebase
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
   // Determine initial route based on persisted login state
   final prefs = await SharedPreferences.getInstance();
   final loggedIn = prefs.getBool('loggedIn') ?? false;

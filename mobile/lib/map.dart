@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'login_page.dart';
+import 'firebase_auth_service.dart';
 
 class Map extends StatefulWidget {
   const Map({super.key});
@@ -26,8 +27,10 @@ class _MapState extends State<Map> {
 
     if (confirm != true) return;
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('loggedIn', false);
+  // Sign out from Firebase and clear persisted flag
+  await FirebaseAuthService.signOut();
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool('loggedIn', false);
     if (!mounted) return;
     Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
   }
