@@ -46,7 +46,7 @@ class MyApp extends StatelessWidget {
         primarySwatch: Colors.blue,          // App theme
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
       ),
-      home: initialLoggedIn ? const Map() : const LoginPage(),               
+      home: initialLoggedIn ? const MapScreen() : const LoginPage(),               
     );
   }
 }
