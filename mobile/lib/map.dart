@@ -27,6 +27,13 @@ class _MapScreenState extends State<MapScreen> {
   mapbox.MapboxMap? mapboxMapController;
   mapbox.CameraOptions? _initialCameraOptions;
   StreamSubscription<geolocator.Position>? _positionStreamSub;
+  geolocator.Position? _latestPosition;
+  Timer? _cameraDebounceTimer;
+  bool _isAnimating = false;
+  int _lastNavigatorUpdateTick = 0;
+  geolocator.Position? _pendingPosition;
+  int _lastCameraUpdateMs = 0;
+  static const int _minCameraIntervalMs = 250; // minimum ms between camera updates
   List<List<double>>? _currentRouteCoords;
   List<Map<String, dynamic>>? _currentRouteSteps;
 
@@ -39,6 +46,7 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void dispose() {
     _positionStreamSub?.cancel();
+    _cameraDebounceTimer?.cancel();
     super.dispose();
   }
 
@@ -213,23 +221,65 @@ class _MapScreenState extends State<MapScreen> {
           accuracy: geolocator.LocationAccuracy.best,
           distanceFilter: 3,
         );
-        _positionStreamSub = geolocator.Geolocator
-            .getPositionStream(locationSettings: settings)
-            .listen((pos) async {
-          if (mapboxMapController == null) return;
-          try {
-            final cam = mapbox.CameraOptions(
-              center: mapbox.Point(coordinates: mapbox.Position(pos.longitude, pos.latitude)),
-              zoom: _initialCameraOptions?.zoom,
-            );
-            await mapboxMapController?.flyTo(
-              cam,
-              mapbox.MapAnimationOptions(duration: 300, startDelay: 0),
-            );
-          } catch (_) {}
+        _positionStreamSub = geolocator.Geolocator.getPositionStream(locationSettings: settings).listen((pos) {
+          // Debounce frequent GPS updates to avoid overlapping flyTo calls which
+          // can cause ImageReader buffer exhaustion on Android.
+          _latestPosition = pos;
+          // Reset debounce timer
+          _cameraDebounceTimer?.cancel();
+          _cameraDebounceTimer = Timer(const Duration(milliseconds: 350), () {
+            final latest = _latestPosition;
+            if (latest == null) return;
+            // Delegate to the rate-limited animator helper (no await here)
+            _performCameraTo(latest);
+          });
         });
       }
     } catch (_) {}
+  }
+
+  // Rate-limited camera movement helper. Ensures we don't call flyTo/setCamera
+  // too frequently which can lead to ImageReader buffer exhaustion on Android.
+  void _performCameraTo(geolocator.Position pos) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final elapsed = now - _lastCameraUpdateMs;
+    // If we recently updated, keep pending and return
+    if (elapsed < _minCameraIntervalMs) {
+      _pendingPosition = pos;
+      return;
+    }
+
+    _lastCameraUpdateMs = now;
+    // If animation in progress, stash pending and return
+    if (_isAnimating) {
+      _pendingPosition = pos;
+      return;
+    }
+
+    _isAnimating = true;
+    final cam = mapbox.CameraOptions(
+      center: mapbox.Point(coordinates: mapbox.Position(pos.longitude, pos.latitude)),
+      zoom: _initialCameraOptions?.zoom,
+    );
+    // Fire-and-forget async animation, handle completion and process pending.
+    () async {
+      try {
+        await mapboxMapController?.flyTo(
+          cam,
+          mapbox.MapAnimationOptions(duration: 300, startDelay: 0),
+        );
+      } catch (_) {}
+      // Small cooldown before allowing next animation
+      await Future.delayed(const Duration(milliseconds: 500));
+      _isAnimating = false;
+      // If a pending position was set while animating, consume it now
+      if (_pendingPosition != null) {
+        final p = _pendingPosition!;
+        _pendingPosition = null;
+        // schedule the next update slightly later to respect interval
+        Future.delayed(const Duration(milliseconds: 50), () => _performCameraTo(p));
+      }
+    }();
   }
 
   String? _loadTokenFromEnv() => dotenv.env['MAPBOX_ACCESS_TOKEN'];
