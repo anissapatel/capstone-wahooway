@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
-import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
+import 'dart:math' as math;
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'login_page.dart';
+import 'route_navigator.dart';
 import 'package:geolocator/geolocator.dart' as geolocator;
 
 class MapScreen extends StatefulWidget {
@@ -22,9 +24,11 @@ class _MapScreenState extends State<MapScreen> {
   double? _currentLat;
   double? _currentLon;
 
-  MapboxMap? mapboxMapController;
-  CameraOptions? _initialCameraOptions;
+  mapbox.MapboxMap? mapboxMapController;
+  mapbox.CameraOptions? _initialCameraOptions;
   StreamSubscription<geolocator.Position>? _positionStreamSub;
+  List<List<double>>? _currentRouteCoords;
+  List<Map<String, dynamic>>? _currentRouteSteps;
 
   @override
   void initState() {
@@ -76,7 +80,7 @@ class _MapScreenState extends State<MapScreen> {
       ),
       body: Stack(
         children: [
-          MapWidget(
+          mapbox.MapWidget(
             onMapCreated: _onMapCreated,
             cameraOptions: _initialCameraOptions,
           ),
@@ -98,6 +102,17 @@ class _MapScreenState extends State<MapScreen> {
                     );
                   },
                 ),
+              ),
+            ),
+          if (_currentRouteCoords != null && _currentRouteCoords!.isNotEmpty)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 24,
+              child: RouteNavigator(
+                routeCoords: _currentRouteCoords!,
+                mapController: mapboxMapController,
+                steps: _currentRouteSteps,
               ),
             ),
         ],
@@ -153,8 +168,8 @@ class _MapScreenState extends State<MapScreen> {
       _currentLat = pos.latitude;
       _currentLon = pos.longitude;
 
-      _initialCameraOptions = CameraOptions(
-        center: Point(coordinates: Position(pos.longitude, pos.latitude)),
+      _initialCameraOptions = mapbox.CameraOptions(
+        center: mapbox.Point(coordinates: mapbox.Position(pos.longitude, pos.latitude)),
         zoom: 17.0,
       );
       setState(() {});
@@ -169,14 +184,14 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  Future<void> _onMapCreated(MapboxMap controller) async {
+  Future<void> _onMapCreated(mapbox.MapboxMap controller) async {
     setState(() {
       mapboxMapController = controller;
     });
 
     // Show the user puck.
     await mapboxMapController?.location.updateSettings(
-      LocationComponentSettings(
+      mapbox.LocationComponentSettings(
         enabled: true,
         pulsingEnabled: true,
       ),
@@ -203,14 +218,13 @@ class _MapScreenState extends State<MapScreen> {
             .listen((pos) async {
           if (mapboxMapController == null) return;
           try {
-            final cam = CameraOptions(
-              center:
-                  Point(coordinates: Position(pos.longitude, pos.latitude)),
+            final cam = mapbox.CameraOptions(
+              center: mapbox.Point(coordinates: mapbox.Position(pos.longitude, pos.latitude)),
               zoom: _initialCameraOptions?.zoom,
             );
             await mapboxMapController?.flyTo(
               cam,
-              MapAnimationOptions(duration: 300, startDelay: 0),
+              mapbox.MapAnimationOptions(duration: 300, startDelay: 0),
             );
           } catch (_) {}
         });
@@ -326,6 +340,84 @@ class _MapScreenState extends State<MapScreen> {
             _showMessage('No route geometry found');
             return;
           }
+      // save current route coords for navigator
+      _currentRouteCoords = coordsList
+        .cast<List<dynamic>>()
+        .map((c) => [(c[0] as num).toDouble(), (c[1] as num).toDouble()])
+        .toList();
+
+          // attempt to extract step-by-step instructions from the route
+          List<Map<String, dynamic>> stepsList = [];
+          try {
+            final legs = (route['legs'] as List<dynamic>?) ?? [];
+            for (final leg in legs) {
+              final legMap = leg as Map<String, dynamic>;
+              final steps = (legMap['steps'] as List<dynamic>?) ?? [];
+              for (final s in steps) {
+                final step = s as Map<String, dynamic>;
+                final instr = (step['maneuver'] as Map<String, dynamic>?)?['instruction'] as String?;
+                final dist = (step['distance'] as num?)?.toDouble() ?? 0.0;
+                if (instr != null) {
+                  stepsList.add({'instruction': instr, 'distance': dist, 'raw': step});
+                }
+              }
+            }
+          } catch (_) {}
+          // Compute start/end indices on the route coords for each step when possible.
+          if (stepsList.isNotEmpty && _currentRouteCoords != null) {
+            final coords = _currentRouteCoords!;
+            int lastIdx = 0;
+            final enriched = <Map<String, dynamic>>[];
+            for (final step in stepsList) {
+              int startIdx = lastIdx;
+              int endIdx = coords.length - 1;
+              try {
+                // If the step has an intersection or maneuver location, find the
+                // nearest index along coords.
+                final raw = step['raw'] as Map<String, dynamic>?;
+                final maneuver = (raw?['maneuver'] as Map<String, dynamic>?)?['location'] as List<dynamic>?;
+                if (maneuver != null && maneuver.length >= 2) {
+                  final mLon = (maneuver[0] as num).toDouble();
+                  final mLat = (maneuver[1] as num).toDouble();
+                  // find nearest coord index to maneuver
+                  double bestDist = double.infinity;
+                  int bestIdx = lastIdx;
+                  for (int i = lastIdx; i < coords.length; i++) {
+                    final d = _haversineDistanceCoords([coords[i][0], coords[i][1]], [mLon, mLat]);
+                    if (d < bestDist) {
+                      bestDist = d;
+                      bestIdx = i;
+                    }
+                  }
+                  startIdx = bestIdx;
+                  endIdx = bestIdx;
+                } else {
+                  // fallback: advance endIdx by proportion of step distance
+                  final stepDist = step['distance'] as double? ?? 0.0;
+                  double acc = 0.0;
+                  for (int i = lastIdx; i < coords.length - 1; i++) {
+                    final seg = _haversineDistanceCoords(coords[i], coords[i + 1]);
+                    acc += seg;
+                    if (acc >= stepDist) {
+                      endIdx = i + 1;
+                      break;
+                    }
+                  }
+                }
+              } catch (_) {}
+              enriched.add({
+                'instruction': step['instruction'],
+                'distance': step['distance'],
+                'startIndex': startIdx,
+                'endIndex': endIdx,
+              });
+              lastIdx = math.min(endIdx, coords.length - 1);
+            }
+            _currentRouteSteps = enriched;
+          } else {
+            _currentRouteSteps = null;
+          }
+
           await _drawRoute(coordsList.cast<List<dynamic>>());
         } else {
           _showMessage('No routes returned from Directions API');
@@ -358,6 +450,24 @@ class _MapScreenState extends State<MapScreen> {
     };
   }
 
+  // Haversine distance helper (meters)
+  double _haversineDistanceCoords(List<double> a, List<double> b) {
+    const r = 6371000.0;
+    final lat1 = a[1];
+    final lon1 = a[0];
+    final lat2 = b[1];
+    final lon2 = b[0];
+    final dLat = (lat2 - lat1) * (math.pi / 180.0);
+    final dLon = (lon2 - lon1) * (math.pi / 180.0);
+    final radLat1 = lat1 * (math.pi / 180.0);
+    final radLat2 = lat2 * (math.pi / 180.0);
+    final aHarv =
+        (math.sin(dLat / 2) * math.sin(dLat / 2)) +
+            (math.cos(radLat1) * math.cos(radLat2) * math.sin(dLon / 2) * math.sin(dLon / 2));
+    final c = 2 * math.atan2(math.sqrt(aHarv), math.sqrt(1 - aHarv));
+    return r * c;
+  }
+
   Future<void> _drawRoute(List<List<dynamic>> coordsList) async {
     final geojson = {
       'type': 'FeatureCollection',
@@ -386,14 +496,14 @@ class _MapScreenState extends State<MapScreen> {
     } catch (_) {}
 
     await mapboxMapController?.style.addSource(
-      GeoJsonSource(id: srcId, data: json.encode(geojson)),
+      mapbox.GeoJsonSource(id: srcId, data: json.encode(geojson)),
     );
     await mapboxMapController?.style.addLayer(
-      LineLayer(
+      mapbox.LineLayer(
         id: layerId,
         sourceId: srcId,
-        lineJoin: LineJoin.ROUND,
-        lineCap: LineCap.ROUND,
+        lineJoin: mapbox.LineJoin.ROUND,
+        lineCap: mapbox.LineCap.ROUND,
         lineColor: 0xFFFF0000,
         lineWidth: 4.0,
       ),
@@ -403,17 +513,17 @@ class _MapScreenState extends State<MapScreen> {
     final centerLon = (bbox['minLon']! + bbox['maxLon']!) / 2;
     final centerLat = (bbox['minLat']! + bbox['maxLat']!) / 2;
 
-    final points = coordsList
-        .map((p) => Point(
-            coordinates: Position(
-                (p[0] as num).toDouble(), (p[1] as num).toDouble())))
-        .toList();
+  final points = coordsList
+    .map((p) => mapbox.Point(
+      coordinates: mapbox.Position(
+        (p[0] as num).toDouble(), (p[1] as num).toDouble())))
+    .toList();
 
     try {
       final cameraOptions = await mapboxMapController?.cameraForCoordinatesPadding(
         points,
-        CameraOptions(),
-        MbxEdgeInsets(top: 40, left: 40, bottom: 40, right: 40),
+        mapbox.CameraOptions(),
+        mapbox.MbxEdgeInsets(top: 40, left: 40, bottom: 40, right: 40),
         null,
         null,
       );
@@ -421,17 +531,17 @@ class _MapScreenState extends State<MapScreen> {
         await mapboxMapController?.setCamera(cameraOptions);
       } else {
         await mapboxMapController?.setCamera(
-          CameraOptions(
-              center: Point(coordinates: Position(centerLon, centerLat)),
+          mapbox.CameraOptions(
+              center: mapbox.Point(coordinates: mapbox.Position(centerLon, centerLat)),
               zoom: 12.0),
         );
       }
     } catch (_) {
-      await mapboxMapController?.setCamera(
-        CameraOptions(
-            center: Point(coordinates: Position(centerLon, centerLat)),
-            zoom: 12.0),
-      );
+  await mapboxMapController?.setCamera(
+    mapbox.CameraOptions(
+    center: mapbox.Point(coordinates: mapbox.Position(centerLon, centerLat)),
+    zoom: 12.0),
+  );
     }
   }
 
