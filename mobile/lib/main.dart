@@ -12,41 +12,41 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await setup(); // Load Mapbox API key
-  // Initialize Firebase (guard against missing generated firebase_options.dart)
-  var firebaseConfigured = true;
+
+  // Initialize Firebase
+  bool firebaseConfigured = true;
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
   } catch (e, st) {
-    // If the placeholder firebase_options.dart is present, it throws
-    // UnimplementedError. Provide a clearer message and allow the app to
-    // continue in a limited state so the developer can see instructions.
     firebaseConfigured = false;
-    // Print stack for developer visibility
     print('⚠️ Firebase initialization failed: $e');
     print(st);
   }
-  // Determine initial route based on persisted login state
+
+  // Determine initial route
   final prefs = await SharedPreferences.getInstance();
   final loggedIn = prefs.getBool('loggedIn') ?? false;
 
   runApp(
     DevicePreview(
-      enabled: true, // Set to false to disable Device Preview
-      builder: (context) => MyApp(initialLoggedIn: loggedIn, firebaseConfigured: firebaseConfigured),
+      enabled: true,
+      builder: (context) => MyApp(
+        initialLoggedIn: loggedIn,
+        firebaseConfigured: firebaseConfigured,
+      ),
     ),
   );
 }
 
 Future<void> setup() async {
-  await dotenv.load(fileName: ".env",);
-  // Don't set Mapbox access token on web - the package uses
-  // `bool.fromEnvironment` which isn't allowed at runtime in web builds.
+  await dotenv.load(fileName: ".env");
   if (!kIsWeb) {
     MapboxOptions.setAccessToken(dotenv.env['MAPBOX_ACCESS_TOKEN']!);
   }
 }
+
 
 class MyApp extends StatelessWidget {
   final bool initialLoggedIn;
