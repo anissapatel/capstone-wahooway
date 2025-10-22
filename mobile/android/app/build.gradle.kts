@@ -1,47 +1,53 @@
 plugins {
     id("com.android.application")
-    // START: FlutterFire Configuration
     id("com.google.gms.google-services")
-    // END: FlutterFire Configuration
     id("kotlin-android")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
 android {
     namespace = "com.example.mobile"
     compileSdk = 36
-    ndkVersion = flutter.ndkVersion
+
+    defaultConfig {
+        applicationId = "com.example.mobile"
+        // This will be overwritten by flutter.minSdkVersion, which you set to 23 above.
+        minSdk = flutter.minSdkVersion
+        targetSdk = 36
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
-    }
-
-    defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.mobile"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
-        versionName = flutter.versionName
-    }
+    kotlinOptions { jvmTarget = JavaVersion.VERSION_11.toString() }
 
     buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+        release { signingConfig = signingConfigs.getByName("debug") }
+    }
+}
+flutter { source = "../.." }
+
+
+// Copy the built debug APK to the path Flutter expects (project-root/build)
+val copyDebugApkToFlutter by tasks.register<org.gradle.api.tasks.Copy>("copyDebugApkToFlutter") {
+    from(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
+    // two directories up from android/app → project root
+    into(layout.projectDirectory.dir("../../build/app/outputs/flutter-apk"))
+    rename { "app-debug.apk" }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        val cap = variant.name.replaceFirstChar { it.titlecase() } // Debug
+        val pkgTask = "package$cap"                                // packageDebug
+        tasks.matching { it.name == pkgTask }.configureEach {
+            finalizedBy(copyDebugApkToFlutter)
         }
     }
 }
 
-flutter {
-    source = "../.."
-}
+
+
