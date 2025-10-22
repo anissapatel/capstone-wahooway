@@ -35,7 +35,7 @@ class _LoginPageState extends State<LoginPage> {
         );
         // Navigate to map and replace login page
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => const Map()),
+          MaterialPageRoute(builder: (context) => const MapScreen()),
         );
       } on FirebaseAuthException catch (e) {
         String msg = 'Login failed';
