@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'user_store.dart';
+import 'firebase_auth_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
@@ -15,21 +16,34 @@ class _SignupPageState extends State<SignupPage> {
 
   void _signup() {
     if (_formKey.currentState!.validate()) {
-      bool success = UserStore.register(
-        _emailController.text,
+      _createAccount();
+    }
+  }
+
+  Future<void> _createAccount() async {
+    try {
+      await FirebaseAuthService.signUp(
+        _emailController.text.trim(),
         _passwordController.text,
       );
-
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Account created 🎉')),
-        );
-        Navigator.pop(context); // back to login
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('User already exists ❌')),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Account created 🎉')),
+      );
+      Navigator.pop(context); // back to login
+    } on FirebaseAuthException catch (e) {
+      String msg = 'Failed to create account';
+      if (e.code == 'weak-password') msg = 'Password is too weak';
+      if (e.code == 'email-already-in-use') msg = 'Email already in use';
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$msg (${e.code})')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
     }
   }
 

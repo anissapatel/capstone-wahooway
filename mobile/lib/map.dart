@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'login_page.dart';
 import 'route_navigator.dart';
 import 'package:geolocator/geolocator.dart' as geolocator;
+import 'firebase_auth_service.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -146,8 +147,10 @@ class _MapScreenState extends State<MapScreen> {
     );
     if (confirm != true) return;
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('loggedIn', false);
+  // Sign out from Firebase and clear persisted flag
+  await FirebaseAuthService.signOut();
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool('loggedIn', false);
     if (!mounted) return;
     Navigator.of(context)
         .pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
