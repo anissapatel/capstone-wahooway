@@ -10,6 +10,8 @@ import 'login_page.dart';
 import 'route_navigator.dart';
 import 'package:geolocator/geolocator.dart' as geolocator;
 import 'firebase_auth_service.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:geojson/geojson.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -37,11 +39,14 @@ class _MapScreenState extends State<MapScreen> {
   static const int _minCameraIntervalMs = 250; // minimum ms between camera updates
   List<List<double>>? _currentRouteCoords;
   List<Map<String, dynamic>>? _currentRouteSteps;
+  List<GeoJsonFeature> _uvaFeatures = [];
+  bool _datasetLoaded = false;
 
   @override
   void initState() {
     super.initState();
     _prepareInitialCamera();
+    _loadUvaDataset();
   }
 
   @override
@@ -195,6 +200,50 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
+  // Future<void> _loadUvaDataset() async {
+  //   try {
+  //     final data = await rootBundle.loadString('assets/Engineering_Way_Buildings.geojson');
+  //     final geo = GeoJson();
+  //     await geo.parse(data, nameProperty: 'name');
+  //     setState(() {
+  //       _uvaFeatures = geo.features;
+  //       _datasetLoaded = true;
+  //     });
+  //     debugPrint('UVA dataset loaded with ${_uvaFeatures.length} features');
+  //   } catch (e) {
+  //     debugPrint('Failed to load local dataset: $e');
+  //   }
+  // }
+
+  Future<void> _loadUvaDataset() async {
+    try {
+      final data = await rootBundle.loadString('assets/Engineering_Way_Buildings.geojson');
+      final geo = GeoJson();
+      await geo.parse(data, nameProperty: 'name');
+      setState(() {
+        _uvaFeatures = geo.features;
+        _datasetLoaded = true;
+      });
+      debugPrint('✅ flUVA dataset loaded with ${_uvaFeatures.length} features');
+
+      // 🔍 Print sample properties to confirm what fields exist
+      for (final f in _uvaFeatures.take(5)) {
+        debugPrint('Feature properties: ${f.properties}');
+      }
+
+      // 🔬 Test the search manually for known building names
+      final testNames = ["Thornton C Wing", "Olsson Hall", "Rice Hall"];
+      for (final t in testNames) {
+        final match = _findFeatureByName(t);
+        debugPrint('Search for "$t" → ${match != null ? "FOUND" : "not found"}');
+      }
+    } catch (e) {
+      debugPrint('❌ Failed to load local dataset: $e');
+    }
+  }
+
+
+
   Future<void> _onMapCreated(mapbox.MapboxMap controller) async {
     setState(() {
       mapboxMapController = controller;
@@ -312,6 +361,33 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _onSearchSubmit(String query) async {
+    if (_datasetLoaded) {
+      final feature = _findFeatureByName(query);
+      if (feature != null && feature.geometry is GeoJsonPoint) {
+        final point = (feature.geometry as GeoJsonPoint).geoPoint;
+        final lon = point.longitude;
+        final lat = point.latitude;
+
+        await mapboxMapController?.flyTo(
+          mapbox.CameraOptions(
+            center: mapbox.Point(coordinates: mapbox.Position(lon, lat)),
+            zoom: 18.0,
+          ),
+          mapbox.MapAnimationOptions(duration: 1000, startDelay: 0),
+        );
+
+        // Add a marker for context
+        final manager = await mapboxMapController?.annotations.createPointAnnotationManager();
+        await manager?.create(mapbox.PointAnnotationOptions(
+          geometry: mapbox.Point(coordinates: mapbox.Position(lon, lat)),
+          iconSize: 1.5,
+          textField: feature.properties?['name'] ?? query,
+        ));
+
+        _showMessage('Found "${feature.properties?['name']}" from local dataset');
+        return; // ✅ stop here, no need to call Mapbox API
+      }
+    }
     if (_suggestions.isNotEmpty) {
       final first = _suggestions.first;
       setState(() {
@@ -603,4 +679,22 @@ class _MapScreenState extends State<MapScreen> {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(msg)));
   }
+
+  GeoJsonFeature? _findFeatureByName(String query) {
+    final q = query.toLowerCase();
+    for (final f in _uvaFeatures) {
+      final props = f.properties ?? {};
+      final nameFields = [
+        props['name']?.toString().toLowerCase(),
+        props['building']?.toString().toLowerCase(),
+        props['entrance']?.toString().toLowerCase(),
+      ];
+      for (final name in nameFields) {
+        if (name != null && name.contains(q)) return f;
+      }
+    }
+    return null;
+  }
+
+
 }
