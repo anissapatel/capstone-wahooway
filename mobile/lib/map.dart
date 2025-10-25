@@ -336,89 +336,113 @@ class _MapScreenState extends State<MapScreen> {
 
   String? _loadTokenFromEnv() => dotenv.env['MAPBOX_ACCESS_TOKEN'];
 
+  List<GeoJsonFeature> _findAllFeaturesByName(String query) {
+    final q = query.toLowerCase();
+    final matches = <GeoJsonFeature>[];
+
+    for (final f in _uvaFeatures) {
+      final props = f.properties ?? {};
+      final name = props['name']?.toString().toLowerCase() ??
+          props['entrance']?.toString().toLowerCase() ??
+          props['building']?.toString().toLowerCase();
+
+      if (name != null && name.contains(q)) {
+        matches.add(f);
+      }
+    }
+
+    return matches;
+  }
+
   Future<void> _searchPlaces(String query) async {
     if (query.trim().isEmpty) {
       setState(() => _suggestions = []);
       return;
     }
 
-    final token = _loadTokenFromEnv();
-    if (token == null) return;
+    List<Map<String, dynamic>> combinedResults = [];
 
-    final url = Uri.parse(
-        'https://api.mapbox.com/geocoding/v5/mapbox.places/${Uri.encodeComponent(query)}.json?access_token=$token&autocomplete=true&limit=5');
-    try {
-      final resp = await http.get(url);
-      if (resp.statusCode == 200) {
-        final data = json.decode(resp.body) as Map<String, dynamic>;
-        final features = (data['features'] as List<dynamic>?) ?? [];
-        setState(() {
-          _suggestions =
-              features.map((f) => f as Map<String, dynamic>).toList();
-        });
+    // 1. Search local dataset first
+    if (_datasetLoaded) {
+      final localMatches = _findAllFeaturesByName(query);
+      for (final feature in localMatches) {
+        if (feature.geometry is GeoJsonPoint) {
+          final point = (feature.geometry as GeoJsonPoint).geoPoint;
+
+          // Try multiple property keys to find the name
+          final props = feature.properties ?? {};
+          final name = props['entrance']?.toString() ??
+              props['building']?.toString() ??
+              props['name']?.toString() ??
+              'Unknown Location';
+
+          // Skip features with no name (like empty point features)
+          if (name == 'Unknown Location') {
+            debugPrint('⚠️ Skipping feature with no name: $props');
+            continue; // Skip this feature
+          }
+
+          // Prefer entrance points over building polygons for routing
+          final isEntrance = feature.geometry is GeoJsonPoint && props['entrance'] != null;
+          final displayName = isEntrance ? name : name;
+
+          debugPrint('✅ Found: $displayName at [${point.longitude}, ${point.latitude}]');
+
+          // Format like Mapbox API results for consistency
+          combinedResults.add({
+            'place_name': displayName,
+            'text': displayName,
+            'center': [point.longitude, point.latitude],
+            'isLocal': true,
+            'isEntrance': isEntrance,
+            'properties': feature.properties,
+          });
+        }
       }
-    } catch (_) {}
+    }
+
+    // 2. Search Mapbox API
+    final token = _loadTokenFromEnv();
+    if (token != null) {
+      final url = Uri.parse(
+          'https://api.mapbox.com/geocoding/v5/mapbox.places/${Uri.encodeComponent(query)}.json?access_token=$token&autocomplete=true&limit=5');
+      try {
+        final resp = await http.get(url);
+        if (resp.statusCode == 200) {
+          final data = json.decode(resp.body) as Map<String, dynamic>;
+          final features = (data['features'] as List<dynamic>?) ?? [];
+          combinedResults.addAll(
+              features.map((f) => {
+                ...(f as Map<String, dynamic>),
+                'isLocal': false,
+              }).toList()
+          );
+        }
+      } catch (e) {
+        debugPrint('Mapbox search error: $e');
+      }
+    }
+
+    setState(() {
+      _suggestions = combinedResults;
+    });
   }
 
   Future<void> _onSearchSubmit(String query) async {
-    if (_datasetLoaded) {
-      final feature = _findFeatureByName(query);
-      if (feature != null && feature.geometry is GeoJsonPoint) {
-        final point = (feature.geometry as GeoJsonPoint).geoPoint;
-        final lon = point.longitude;
-        final lat = point.latitude;
-
-        await mapboxMapController?.flyTo(
-          mapbox.CameraOptions(
-            center: mapbox.Point(coordinates: mapbox.Position(lon, lat)),
-            zoom: 18.0,
-          ),
-          mapbox.MapAnimationOptions(duration: 1000, startDelay: 0),
-        );
-
-        // Add a marker for context
-        final manager = await mapboxMapController?.annotations.createPointAnnotationManager();
-        await manager?.create(mapbox.PointAnnotationOptions(
-          geometry: mapbox.Point(coordinates: mapbox.Position(lon, lat)),
-          iconSize: 1.5,
-          textField: feature.properties?['name'] ?? query,
-        ));
-
-        _showMessage('Found "${feature.properties?['name']}" from local dataset');
-        return; // ✅ stop here, no need to call Mapbox API
-      }
-    }
-    if (_suggestions.isNotEmpty) {
-      final first = _suggestions.first;
-      setState(() {
-        _suggestions = [];
-        _searchController.text =
-            first['place_name'] ?? first['text'] ?? '';
-      });
-      try {
-        FocusScope.of(context).unfocus();
-      } catch (_) {}
-      await _selectSuggestion(first);
-      return;
-    }
-
+    // First try to search and populate suggestions
     await _searchPlaces(query);
+
     if (!mounted) return;
 
+    // If we have suggestions, select the first one
     if (_suggestions.isNotEmpty) {
       final first = _suggestions.first;
-      setState(() {
-        _suggestions = [];
-        _searchController.text =
-            first['place_name'] ?? first['text'] ?? '';
-      });
-      try {
-        FocusScope.of(context).unfocus();
-      } catch (_) {}
       await _selectSuggestion(first);
       return;
     }
 
+    // No results found
+    _showMessage('No results found for "$query"');
     setState(() => _suggestions = []);
   }
 
@@ -436,6 +460,7 @@ class _MapScreenState extends State<MapScreen> {
     final destLon = coords[0].toDouble();
     final destLat = coords[1].toDouble();
 
+    // Get current location
     if (_currentLat == null || _currentLon == null) {
       try {
         final pos = await geolocator.Geolocator.getCurrentPosition(
@@ -445,16 +470,30 @@ class _MapScreenState extends State<MapScreen> {
         );
         _currentLat = pos.latitude;
         _currentLon = pos.longitude;
-      } catch (_) {}
+      } catch (_) {
+        _showMessage('Could not get current location');
+        return;
+      }
     }
-    if (_currentLat == null || _currentLon == null) return;
+    if (_currentLat == null || _currentLon == null) {
+      _showMessage('Current location not available');
+      return;
+    }
 
+    // Check if this is a local result
+    final isLocal = feature['isLocal'] == true;
+
+    // Fetch directions from current location to destination
     final coordsStr = '${_currentLon!},${_currentLat!};$destLon,$destLat';
     final token = _loadTokenFromEnv();
-    if (token == null) return;
+    if (token == null) {
+      _showMessage('Mapbox token not found');
+      return;
+    }
 
+    // Use walking profile for campus navigation
     final url = Uri.parse(
-        'https://api.mapbox.com/directions/v5/mapbox/driving/$coordsStr?geometries=geojson&access_token=$token');
+        'https://api.mapbox.com/directions/v5/mapbox/walking/$coordsStr?geometries=geojson&steps=true&access_token=$token');
     try {
       final resp = await http.get(url);
       if (resp.statusCode == 200) {
@@ -463,19 +502,20 @@ class _MapScreenState extends State<MapScreen> {
         if (routes.isNotEmpty) {
           final route = routes[0] as Map<String, dynamic>;
           final geometry = route['geometry'] as Map<String, dynamic>?;
-          final coordsList =
-              (geometry?['coordinates'] as List<dynamic>?) ?? [];
+          final coordsList = (geometry?['coordinates'] as List<dynamic>?) ?? [];
+
           if (coordsList.isEmpty) {
             _showMessage('No route geometry found');
             return;
           }
-      // save current route coords for navigator
-      _currentRouteCoords = coordsList
-        .cast<List<dynamic>>()
-        .map((c) => [(c[0] as num).toDouble(), (c[1] as num).toDouble()])
-        .toList();
 
-          // attempt to extract step-by-step instructions from the route
+          // Save current route coords for navigator
+          _currentRouteCoords = coordsList
+              .cast<List<dynamic>>()
+              .map((c) => [(c[0] as num).toDouble(), (c[1] as num).toDouble()])
+              .toList();
+
+          // Extract step-by-step instructions
           List<Map<String, dynamic>> stepsList = [];
           try {
             final legs = (route['legs'] as List<dynamic>?) ?? [];
@@ -492,7 +532,8 @@ class _MapScreenState extends State<MapScreen> {
               }
             }
           } catch (_) {}
-          // Compute start/end indices on the route coords for each step when possible.
+
+          // Compute start/end indices on the route coords for each step
           if (stepsList.isNotEmpty && _currentRouteCoords != null) {
             final coords = _currentRouteCoords!;
             int lastIdx = 0;
@@ -501,14 +542,11 @@ class _MapScreenState extends State<MapScreen> {
               int startIdx = lastIdx;
               int endIdx = coords.length - 1;
               try {
-                // If the step has an intersection or maneuver location, find the
-                // nearest index along coords.
                 final raw = step['raw'] as Map<String, dynamic>?;
                 final maneuver = (raw?['maneuver'] as Map<String, dynamic>?)?['location'] as List<dynamic>?;
                 if (maneuver != null && maneuver.length >= 2) {
                   final mLon = (maneuver[0] as num).toDouble();
                   final mLat = (maneuver[1] as num).toDouble();
-                  // find nearest coord index to maneuver
                   double bestDist = double.infinity;
                   int bestIdx = lastIdx;
                   for (int i = lastIdx; i < coords.length; i++) {
@@ -521,7 +559,6 @@ class _MapScreenState extends State<MapScreen> {
                   startIdx = bestIdx;
                   endIdx = bestIdx;
                 } else {
-                  // fallback: advance endIdx by proportion of step distance
                   final stepDist = step['distance'] as double? ?? 0.0;
                   double acc = 0.0;
                   for (int i = lastIdx; i < coords.length - 1; i++) {
@@ -547,14 +584,28 @@ class _MapScreenState extends State<MapScreen> {
             _currentRouteSteps = null;
           }
 
+          // Draw the route
           await _drawRoute(coordsList.cast<List<dynamic>>());
+
+          // Show success message
+          if (isLocal) {
+            _showMessage('Route to ${feature['text']} from local dataset');
+          } else {
+            _showMessage('Route found');
+          }
+
+          // Trigger a state update to show the RouteNavigator
+          setState(() {});
         } else {
-          _showMessage('No routes returned from Directions API');
+          _showMessage('No routes found');
         }
       } else {
         _showMessage('Directions request failed (${resp.statusCode})');
       }
-    } catch (_) {}
+    } catch (e) {
+      _showMessage('Error fetching directions: $e');
+      debugPrint('Directions error: $e');
+    }
   }
 
   Map<String, double> _computeBBoxFromCoordsList(

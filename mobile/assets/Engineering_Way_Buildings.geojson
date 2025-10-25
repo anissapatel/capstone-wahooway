@@ -62,7 +62,7 @@
     {
       "type": "Feature",
       "properties": {
-        "entrance": "Rice Hall"
+        "name": "Rice Hall Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -142,7 +142,9 @@
     },
     {
       "type": "Feature",
-      "properties": {},
+      "properties": {
+        "name": "Small Hall Entrance"
+      },
       "geometry": {
         "coordinates": [
           -78.511112,
@@ -155,7 +157,7 @@
     {
       "type": "Feature",
       "properties": {
-        "entrance": "Thornton D Wing"
+        "name": "Thornton D Wing Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -169,7 +171,7 @@
     {
       "type": "Feature",
       "properties": {
-        "entrance": "Chemical Engineering"
+        "name": "Chemical Engineering Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -324,7 +326,7 @@
     {
       "type": "Feature",
       "properties": {
-        "entrance": "Rice Hall and Olsson Hall Back Entrance"
+        "name": "Rice Hall & Olsson Hall Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -338,7 +340,7 @@
     {
       "type": "Feature",
       "properties": {
-        "building": "Mech E",
+        "building": "Mechanical Engineering",
         "major": "Mechanical and Aerospace Engineering"
       },
       "geometry": {
@@ -931,7 +933,7 @@
     {
       "type": "Feature",
       "properties": {
-        "entrance": "Jesser Hall"
+        "name": "Jesser Hall Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -1020,7 +1022,7 @@
     {
       "type": "Feature",
       "properties": {
-        "entrance": "Thorton C Wing"
+        "name": "Thornton C Wing Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -1034,7 +1036,7 @@
     {
       "type": "Feature",
       "properties": {
-        "entrance": "Wilsdorf Hall"
+        "name": "Wilsdorf Hall Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -1048,7 +1050,7 @@
     {
       "type": "Feature",
       "properties": {
-        "entrance": "Thornton A Wing"
+        "name": "Thornton A Wing Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -1062,7 +1064,7 @@
     {
       "type": "Feature",
       "properties": {
-        "entrance": "Olsson Hall"
+        "name": "Olsson Hall Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -1134,7 +1136,7 @@
     {
       "type": "Feature",
       "properties": {
-        "entrance": "Physics Building"
+        "name": "Physics Building Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -1148,7 +1150,7 @@
     {
       "type": "Feature",
       "properties": {
-        "building": "Small Hall",
+        "building": "Albert H. Small Hall",
         "major": "Mathematics"
       },
       "geometry": {
@@ -1183,7 +1185,7 @@
     {
       "type": "Feature",
       "properties": {
-        "entrance": "Mech E"
+        "name": "Mech Engineering Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -1197,7 +1199,7 @@
     {
       "type": "Feature",
       "properties": {
-        "building": "Chemical Enginering",
+        "building": "Chemical Engineering",
         "major": "Chemical Engineering"
       },
       "geometry": {
