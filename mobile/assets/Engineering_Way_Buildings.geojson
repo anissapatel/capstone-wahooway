@@ -76,6 +76,20 @@
     {
       "type": "Feature",
       "properties": {
+        "name": "Gilmer Hall Entrance 1"
+      },
+      "geometry": {
+        "coordinates": [
+          -78.512552,
+          38.034177
+        ],
+        "type": "Point"
+      },
+      "id": "06de3e470c2c81b692dcafd355f56a55"
+    },
+    {
+      "type": "Feature",
+      "properties": {
         "building": "Olsson Hall",
         "major": "Civil and Environmental Engineering"
       },
@@ -340,6 +354,20 @@
     {
       "type": "Feature",
       "properties": {
+        "name": "Physics Building Entrance 2"
+      },
+      "geometry": {
+        "coordinates": [
+          -78.510065,
+          38.0341
+        ],
+        "type": "Point"
+      },
+      "id": "39973e675105770e0875002596d252ba"
+    },
+    {
+      "type": "Feature",
+      "properties": {
         "building": "Mechanical Engineering",
         "major": "Mechanical and Aerospace Engineering"
       },
@@ -545,6 +573,20 @@
     {
       "type": "Feature",
       "properties": {
+        "name": "Gilmer Hall Entrance 2"
+      },
+      "geometry": {
+        "coordinates": [
+          -78.511982,
+          38.033966
+        ],
+        "type": "Point"
+      },
+      "id": "4ba11307572529935ae7c0e5b4f6f405"
+    },
+    {
+      "type": "Feature",
+      "properties": {
         "building": "Rice Hall",
         "major": "Computer Science"
       },
@@ -604,6 +646,20 @@
     {
       "type": "Feature",
       "properties": {
+        "name": "Gilmer Hall Entrance 3"
+      },
+      "geometry": {
+        "coordinates": [
+          -78.513246,
+          38.034451
+        ],
+        "type": "Point"
+      },
+      "id": "5a8cab5a499855301abcaba27a281617"
+    },
+    {
+      "type": "Feature",
+      "properties": {
         "building": "Thornton E Wing"
       },
       "geometry": {
@@ -642,6 +698,20 @@
         "type": "Polygon"
       },
       "id": "5f6a10fbbbe521626f8dd7f04147f1a8"
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Chemistry Building Entrance 1"
+      },
+      "geometry": {
+        "coordinates": [
+          -78.511861,
+          38.033736
+        ],
+        "type": "Point"
+      },
+      "id": "6e81e5d77b6f39ddd0b4256b136dd7c1"
     },
     {
       "type": "Feature",
@@ -947,6 +1017,20 @@
     {
       "type": "Feature",
       "properties": {
+        "name": "Physics Building Entrance 3"
+      },
+      "geometry": {
+        "coordinates": [
+          -78.509889,
+          38.034196
+        ],
+        "type": "Point"
+      },
+      "id": "9129fcc768250b90bb935ea97b91d3d4"
+    },
+    {
+      "type": "Feature",
+      "properties": {
         "building": "Wilsdorf Hall",
         "major": "Materials Science and Engineering"
       },
@@ -1136,7 +1220,35 @@
     {
       "type": "Feature",
       "properties": {
-        "name": "Physics Building Entrance"
+        "name": "Gilmer Hall Entrance 4"
+      },
+      "geometry": {
+        "coordinates": [
+          -78.5136,
+          38.034699
+        ],
+        "type": "Point"
+      },
+      "id": "c2b3be8cc1d851beafebe193357a6021"
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Chemistry Building Entrance 2"
+      },
+      "geometry": {
+        "coordinates": [
+          -78.511429,
+          38.03359
+        ],
+        "type": "Point"
+      },
+      "id": "c595c0b3e3223aecf2c2d09f12394f57"
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Physics Building Entrance 1"
       },
       "geometry": {
         "coordinates": [
