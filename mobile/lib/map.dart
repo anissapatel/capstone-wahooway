@@ -12,6 +12,9 @@ import 'package:geolocator/geolocator.dart' as geolocator;
 import 'firebase_auth_service.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:geojson/geojson.dart';
+import 'widgets/taskbar.dart';
+import 'profile_page.dart';
+import 'alerts_page.dart';
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key});
@@ -131,6 +134,20 @@ class _MapScreenState extends State<MapScreen> {
             ),
         ],
       ),
+      // persistent taskbar at bottom across map/profile/alerts
+      bottomNavigationBar: Taskbar(currentIndex: 1, onTap: (idx) async {
+        // Order is [Profile, Map, Alerts], so Map is index 1
+        if (idx == 1) return; // already on map
+        if (idx == 0) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const ProfilePage()),
+          );
+        } else if (idx == 2) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const AlertsPage()),
+          );
+        }
+      }),
     );
   }
 
