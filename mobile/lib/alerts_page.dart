@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'widgets/taskbar.dart';
@@ -51,6 +52,17 @@ class _AlertsPageState extends State<AlertsPage> {
     final uid = FirebaseAuthService.currentUser?.uid;
     final email = FirebaseAuthService.currentUser?.email;
 
+    // If the user is not signed in but your Firestore rules require auth,
+    // bail early with a helpful message instead of attempting the write.
+    if (uid == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('You must be signed in to submit an alert.')));
+        setState(() => _isSubmitting = false);
+      }
+      debugPrint('Attempted to submit alert while not signed in');
+      return;
+    }
+
     try {
       final doc = {
         'title': title,
@@ -65,15 +77,46 @@ class _AlertsPageState extends State<AlertsPage> {
       if (_pickedLat != null && _pickedLon != null) {
         doc['locationCoords'] = GeoPoint(_pickedLat!, _pickedLon!);
       }
-      await FirebaseFirestore.instance.collection('alerts').add(doc);
+      // Add a debug print so we can see progress in logs.
+      // Wrap the add call with a timeout so the UI doesn't spin forever
+      // if the Firestore SDK hangs for any reason.
+      debugPrint('Submitting alert to Firestore: ${doc['title']}');
+      final ref = await FirebaseFirestore.instance
+          .collection('alerts')
+          .add(doc)
+          .timeout(const Duration(seconds: 15));
+      debugPrint('Firestore add returned: ${ref.id}');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Alert submitted')));
+      // Show a bottom MaterialBanner saying the report was sent, then auto-hide it.
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showMaterialBanner(
+        MaterialBanner(
+          content: const Text('Report sent'),
+          actions: [
+            TextButton(
+              onPressed: () => messenger.hideCurrentMaterialBanner(),
+              child: const Text('DISMISS'),
+            ),
+          ],
+        ),
+      );
+      // also auto-hide after 3 seconds
+      Future.delayed(const Duration(seconds: 3), () {
+        if (mounted) ScaffoldMessenger.of(context).hideCurrentMaterialBanner();
+      });
       _formKey.currentState!.reset();
       setState(() {
         _selectedDate = DateTime.now();
+        _pickedLat = null;
+        _pickedLon = null;
       });
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Submission failed: $e')));
+      // Distinguish timeout errors for clearer user feedback
+      final errMsg = e is TimeoutException
+          ? 'Submission timed out: Firestore did not respond within 15 seconds.'
+          : 'Submission failed: $e';
+      debugPrint(errMsg);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errMsg)));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -106,7 +149,7 @@ class _AlertsPageState extends State<AlertsPage> {
               TextFormField(
                 controller: _locationController,
                 decoration: InputDecoration(
-                  labelText: 'Specific Location',
+                  labelText: 'Specific Location (optional)',
                   suffixIcon: IconButton(
                     icon: const Icon(Icons.map),
                     tooltip: 'Pick on map',
@@ -124,7 +167,8 @@ class _AlertsPageState extends State<AlertsPage> {
                     },
                   ),
                 ),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter a location' : null,
+                // Location is optional for testing; allow empty values
+                validator: (v) => null,
               ),
               const SizedBox(height: 12),
               Row(
