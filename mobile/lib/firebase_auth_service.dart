@@ -22,4 +22,16 @@ class FirebaseAuthService {
   }
 
   static User? get currentUser => _auth.currentUser;
+
+  /// Convenience: update displayName and/or photoURL on the Auth user.
+  static Future<void> updateAuthProfile({
+    String? displayName,
+    String? photoURL,
+  }) async {
+    final u = _auth.currentUser;
+    if (u == null) return;
+    await u.updateDisplayName(displayName);
+    await u.updatePhotoURL(photoURL);
+    await u.reload();
+  }
 }
