@@ -56,13 +56,48 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const uvaBlue = Color(0xFF232D4B); // UVA Blue
+    const uvaBlue25 = Color(0xFFC8CBD2); // UVA Blue 25%
+    const uvaOrange = Color(0xFFE57200); // UVA Orange
+    const uvaOrange25 = Color(0xFFF9DCBF); // UVA Orange 25%
+
+    final scheme = ColorScheme.fromSeed(seedColor: uvaBlue).copyWith(
+      secondary: uvaOrange,
+      primary: uvaBlue,
+      onPrimary: Colors.white,
+      onSecondary: Colors.white,
+    );
+
     return MaterialApp(
       locale: DevicePreview.locale(context),
       builder: DevicePreview.appBuilder,
       debugShowCheckedModeBanner: false,
       title: 'Login Demo',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+        colorScheme: scheme,
+        useMaterial3: true,
+        appBarTheme: AppBarTheme(
+          backgroundColor: Colors.white,
+          foregroundColor: uvaBlue,
+          elevation: 1,
+          iconTheme: const IconThemeData(color: uvaBlue),
+          titleTextStyle: const TextStyle(color: uvaBlue, fontSize: 20, fontWeight: FontWeight.w600),
+        ),
+        bottomNavigationBarTheme: BottomNavigationBarThemeData(
+          backgroundColor: Colors.white,
+          selectedItemColor: uvaOrange,
+          unselectedItemColor: uvaBlue25,
+        ),
+        floatingActionButtonTheme: FloatingActionButtonThemeData(
+          backgroundColor: uvaOrange,
+          foregroundColor: Colors.white,
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: uvaBlue,
+            foregroundColor: Colors.white,
+          ),
+        ),
       ),
       home: _chooseHome(),
     );

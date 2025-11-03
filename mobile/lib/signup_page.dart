@@ -49,9 +49,20 @@ class _SignupPageState extends State<SignupPage> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
+      appBar: AppBar(
+        title: const Text('Create Account'),
+        backgroundColor: Colors.white,
+        foregroundColor: scheme.primary,
+        elevation: 1,
+        leading: IconButton(
+          icon: Icon(Icons.arrow_back, color: scheme.primary),
+          onPressed: () => Navigator.pop(context),
+        ),
+      ),
       body: Padding(
-        padding: const EdgeInsets.all(60),
+        padding: const EdgeInsets.all(40),
         child: Center(
           child: Form(
             key: _formKey,
@@ -59,10 +70,10 @@ class _SignupPageState extends State<SignupPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Center(
+                Center(
                   child: Text(
                     'Sign Up',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: scheme.primary),
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -82,7 +93,16 @@ class _SignupPageState extends State<SignupPage> {
                   onFieldSubmitted: (_) => _signup(),
                 ),
                 const SizedBox(height: 20),
-                ElevatedButton(onPressed: _signup, child: const Text('Create Account')),
+                ElevatedButton(
+                  onPressed: _signup,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: scheme.secondary,
+                    foregroundColor: scheme.onSecondary,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  child: const Text('Create Account'),
+                ),
               ],
             ),
           ),

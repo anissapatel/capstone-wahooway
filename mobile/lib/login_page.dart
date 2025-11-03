@@ -63,9 +63,10 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       body: Padding(
-        padding: const EdgeInsets.all(60),
+        padding: const EdgeInsets.all(40),
         child: Center(
           child: Form(
             key: _formKey,
@@ -73,10 +74,14 @@ class _LoginPageState extends State<LoginPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Center(
+                Center(
                   child: Text(
                     'Login',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                      color: scheme.primary,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -96,11 +101,40 @@ class _LoginPageState extends State<LoginPage> {
                   onFieldSubmitted: (_) => _login(),
                 ),
                 const SizedBox(height: 20),
-                ElevatedButton(onPressed: _login, child: const Text('Login')),
+                ElevatedButton(
+                  onPressed: _login,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: scheme.secondary,
+                    foregroundColor: scheme.onSecondary,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: const Text('Login'),
+                ),
                 const SizedBox(height: 12),
                 TextButton(
                   onPressed: _goToSignup,
+                  style: TextButton.styleFrom(
+                    foregroundColor: scheme.secondary,
+                  ),
                   child: const Text('Create an Account'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: () {
+                    // Allow user to continue without logging in
+                    Navigator.of(context).pushReplacement(
+                      MaterialPageRoute(builder: (_) => const MapScreen()),
+                    );
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: scheme.primary,
+                    side: BorderSide(color: scheme.primary),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  child: const Text('Continue to Map'),
                 ),
               ],
             ),
