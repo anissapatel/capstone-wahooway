@@ -121,21 +121,6 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                   child: const Text('Create an Account'),
                 ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: () {
-                    // Allow user to continue without logging in
-                    Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(builder: (_) => const MapScreen()),
-                    );
-                  },
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: scheme.primary,
-                    side: BorderSide(color: scheme.primary),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  child: const Text('Continue to Map'),
-                ),
               ],
             ),
           ),

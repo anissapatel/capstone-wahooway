@@ -296,7 +296,7 @@ class _MapScreenState extends State<MapScreen> {
           _latestPosition = pos;
           // Reset debounce timer
           _cameraDebounceTimer?.cancel();
-          _cameraDebounceTimer = Timer(const Duration(milliseconds: 350), () {
+          _cameraDebounceTimer = Timer(const Duration(milliseconds: 450), () {
             final latest = _latestPosition;
             if (latest == null) return;
             // Delegate to the rate-limited animator helper (no await here)
@@ -346,7 +346,7 @@ class _MapScreenState extends State<MapScreen> {
         final p = _pendingPosition!;
         _pendingPosition = null;
         // schedule the next update slightly later to respect interval
-        Future.delayed(const Duration(milliseconds: 50), () => _performCameraTo(p));
+        Future.delayed(const Duration(milliseconds: 200), () => _performCameraTo(p));
       }
     }();
   }
