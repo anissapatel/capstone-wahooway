@@ -33,7 +33,8 @@ class _MapPickerPageState extends State<MapPickerPage> {
       try {
         await _mapController?.setCamera(
           mapbox.CameraOptions(
-            center: mapbox.Point(coordinates: mapbox.Position(_initLon!, _initLat!)),
+            // center: mapbox.Point(coordinates: mapbox.Position(_initLon!, _initLat!)),
+            center: mapbox.Point(coordinates: mapbox.Position(_initLat!, _initLon!)),
             zoom: 16.0,
           ),
         );
@@ -75,49 +76,70 @@ class _MapPickerPageState extends State<MapPickerPage> {
     } catch (_) {}
   }
 
+  // Future<Map<String, double>?> _selectCenter() async {
+  //   // Try polling the camera state for a short duration until we get a valid center.
+  //   const int maxAttempts = 15;
+  //   const Duration delayBetween = Duration(milliseconds: 200);
+  //   for (int attempt = 0; attempt < maxAttempts; attempt++) {
+  //     try {
+  //       final camState = await _mapController?.getCameraState();
+  //       final center = camState?.center;
+  //       if (center != null) {
+  //         try {
+  //           final dyn = center as dynamic;
+  //           double? lat;
+  //           double? lon;
+  //           try {
+  //             lat = (dyn.latitude ?? dyn.lat) as double?;
+  //             lon = (dyn.longitude ?? dyn.lon) as double?;
+  //           } catch (_) {}
+  //           if (lat == null || lon == null) {
+  //             try {
+  //               final a0 = dyn[0];
+  //               final a1 = dyn[1];
+  //               if (a0 != null && a1 != null) {
+  //                 final v0 = (a0 as num).toDouble();
+  //                 final v1 = (a1 as num).toDouble();
+  //                 if (v0.abs() > 90) {
+  //                   lon = v0;
+  //                   lat = v1;
+  //                 } else {
+  //                   lat = v0;
+  //                   lon = v1;
+  //                 }
+  //               }
+  //             } catch (_) {}
+  //           }
+  //           if (lat != null && lon != null) return {'lat': lat, 'lon': lon};
+  //         } catch (_) {}
+  //       }
+  //     } catch (_) {}
+  //     // wait a bit and retry
+  //     await Future.delayed(delayBetween);
+  //   }
+  //   return null;
+  // }
   Future<Map<String, double>?> _selectCenter() async {
-    // Try polling the camera state for a short duration until we get a valid center.
-    const int maxAttempts = 15;
-    const Duration delayBetween = Duration(milliseconds: 200);
-    for (int attempt = 0; attempt < maxAttempts; attempt++) {
-      try {
-        final camState = await _mapController?.getCameraState();
-        final center = camState?.center;
-        if (center != null) {
-          try {
-            final dyn = center as dynamic;
-            double? lat;
-            double? lon;
-            try {
-              lat = (dyn.latitude ?? dyn.lat) as double?;
-              lon = (dyn.longitude ?? dyn.lon) as double?;
-            } catch (_) {}
-            if (lat == null || lon == null) {
-              try {
-                final a0 = dyn[0];
-                final a1 = dyn[1];
-                if (a0 != null && a1 != null) {
-                  final v0 = (a0 as num).toDouble();
-                  final v1 = (a1 as num).toDouble();
-                  if (v0.abs() > 90) {
-                    lon = v0;
-                    lat = v1;
-                  } else {
-                    lat = v0;
-                    lon = v1;
-                  }
-                }
-              } catch (_) {}
-            }
-            if (lat != null && lon != null) return {'lat': lat, 'lon': lon};
-          } catch (_) {}
-        }
-      } catch (_) {}
-      // wait a bit and retry
-      await Future.delayed(delayBetween);
+    if (_mapController == null) return null;
+
+    try {
+      final cam = await _mapController!.getCameraState();
+      final center = cam.center;
+
+      final lat = center.coordinates.lat;
+      final lon = center.coordinates.lng;
+
+      return {
+        'lat': lat.toDouble(),
+        'lon': lon.toDouble(),
+      };
+    } catch (e) {
+      debugPrint("Error getting center: $e");
+      return null;
     }
-    return null;
-  }
+}
+
+
 
   @override
   Widget build(BuildContext context) {
