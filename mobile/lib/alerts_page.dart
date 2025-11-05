@@ -436,7 +436,7 @@ class _AlertsPageState extends State<AlertsPage> {
                       if (result != null) {
                         _pickedLat = result['lat'];
                         _pickedLon = result['lon'];
-                        _locationController.text = "Location Selected ✅";
+                        _locationController.text = "${_pickedLat!.toStringAsFixed(6)}, ${_pickedLon!.toStringAsFixed(6)}";
                         setState(() {});
                       }
                     },
