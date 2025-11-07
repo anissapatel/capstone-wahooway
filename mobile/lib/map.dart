@@ -1,23 +1,41 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'package:http/http.dart' as http;
-import 'dart:convert';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:geolocator/geolocator.dart' as geolocator;
+import 'package:flutter/services.dart' show rootBundle;
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:geojson/geojson.dart';
+
 import 'login_page.dart';
 import 'route_navigator.dart';
-import 'package:geolocator/geolocator.dart' as geolocator;
 import 'firebase_auth_service.dart';
-import 'package:flutter/services.dart' show rootBundle;
-import 'package:geojson/geojson.dart';
 import 'widgets/taskbar.dart';
 import 'profile_page.dart';
 import 'alerts_page.dart';
 
 class MapScreen extends StatefulWidget {
-  const MapScreen({super.key});
+  /// Optional camera focus when navigating back from AlertsPage
+  final double? focusLat;
+  final double? focusLon;
+  final double? focusZoom;
+  final String? focusToast;
+
+  const MapScreen({
+    super.key,
+    this.focusLat,
+    this.focusLon,
+    this.focusZoom,
+    this.focusToast,
+  });
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -36,14 +54,30 @@ class _MapScreenState extends State<MapScreen> {
   geolocator.Position? _latestPosition;
   Timer? _cameraDebounceTimer;
   bool _isAnimating = false;
-  int _lastNavigatorUpdateTick = 0;
   geolocator.Position? _pendingPosition;
   int _lastCameraUpdateMs = 0;
-  static const int _minCameraIntervalMs = 250; // minimum ms between camera updates
+  static const int _minCameraIntervalMs = 250;
+
   List<List<double>>? _currentRouteCoords;
   List<Map<String, dynamic>>? _currentRouteSteps;
+
   List<GeoJsonFeature> _uvaFeatures = [];
   bool _datasetLoaded = false;
+
+  // ---------- Alerts / Markers ----------
+  mapbox.PointAnnotationManager? _alertAnnoMgr;
+  _PointAnnClicker? _annClicker;
+
+  /// Map annotation.id (String) -> Firestore docId (String)
+  final Map<String, String> _annIdToDoc = {};
+
+  /// Firestore docId -> annotation instance
+  final Map<String, mapbox.PointAnnotation> _docToAnnotation = {};
+
+  /// Firestore docId -> alert metadata (title/description/date/lat/lon)
+  final Map<String, Map<String, dynamic>> _alertMeta = {};
+
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _alertsSub;
 
   @override
   void initState() {
@@ -56,9 +90,13 @@ class _MapScreenState extends State<MapScreen> {
   void dispose() {
     _positionStreamSub?.cancel();
     _cameraDebounceTimer?.cancel();
+    _alertsSub?.cancel();
     super.dispose();
   }
 
+  // ---------------------------------------------------------------------------
+  // UI
+  // ---------------------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -134,10 +172,9 @@ class _MapScreenState extends State<MapScreen> {
             ),
         ],
       ),
-      // persistent taskbar at bottom across map/profile/alerts
       bottomNavigationBar: Taskbar(currentIndex: 1, onTap: (idx) async {
-        // Order is [Profile, Map, Alerts], so Map is index 1
-        if (idx == 1) return; // already on map
+        // [Profile, Map, Alerts]
+        if (idx == 1) return;
         if (idx == 0) {
           Navigator.of(context).pushReplacement(
             MaterialPageRoute(builder: (_) => const ProfilePage()),
@@ -151,6 +188,9 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // Auth / Logout
+  // ---------------------------------------------------------------------------
   Future<void> _logout() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -169,15 +209,17 @@ class _MapScreenState extends State<MapScreen> {
     );
     if (confirm != true) return;
 
-  // Sign out from Firebase and clear persisted flag
-  await FirebaseAuthService.signOut();
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.setBool('loggedIn', false);
+    await FirebaseAuthService.signOut();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('loggedIn', false);
     if (!mounted) return;
     Navigator.of(context)
         .pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
   }
 
+  // ---------------------------------------------------------------------------
+  // Initial camera / follow user
+  // ---------------------------------------------------------------------------
   Future<void> _prepareInitialCamera() async {
     final serviceEnabled = await geolocator.Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) return;
@@ -202,71 +244,21 @@ class _MapScreenState extends State<MapScreen> {
       _currentLon = pos.longitude;
 
       _initialCameraOptions = mapbox.CameraOptions(
-        center: mapbox.Point(coordinates: mapbox.Position(pos.longitude, pos.latitude)),
+        center: mapbox.Point(
+          coordinates: mapbox.Position(pos.longitude, pos.latitude),
+        ),
         zoom: 17.0,
       );
       setState(() {});
-
-      if (mapboxMapController != null && _initialCameraOptions != null) {
-        try {
-          await mapboxMapController!.setCamera(_initialCameraOptions!);
-        } catch (_) {}
-      }
     } catch (_) {
-      // ignore errors
+      // ignore
     }
   }
-
-  // Future<void> _loadUvaDataset() async {
-  //   try {
-  //     final data = await rootBundle.loadString('assets/Engineering_Way_Buildings.geojson');
-  //     final geo = GeoJson();
-  //     await geo.parse(data, nameProperty: 'name');
-  //     setState(() {
-  //       _uvaFeatures = geo.features;
-  //       _datasetLoaded = true;
-  //     });
-  //     debugPrint('UVA dataset loaded with ${_uvaFeatures.length} features');
-  //   } catch (e) {
-  //     debugPrint('Failed to load local dataset: $e');
-  //   }
-  // }
-
-  Future<void> _loadUvaDataset() async {
-    try {
-      final data = await rootBundle.loadString('assets/Engineering_Way_Buildings.geojson');
-      final geo = GeoJson();
-      await geo.parse(data, nameProperty: 'name');
-      setState(() {
-        _uvaFeatures = geo.features;
-        _datasetLoaded = true;
-      });
-      debugPrint('✅ flUVA dataset loaded with ${_uvaFeatures.length} features');
-
-      // 🔍 Print sample properties to confirm what fields exist
-      for (final f in _uvaFeatures.take(5)) {
-        debugPrint('Feature properties: ${f.properties}');
-      }
-
-      // 🔬 Test the search manually for known building names
-      final testNames = ["Thornton C Wing", "Olsson Hall", "Rice Hall"];
-      for (final t in testNames) {
-        final match = _findFeatureByName(t);
-        debugPrint('Search for "$t" → ${match != null ? "FOUND" : "not found"}');
-      }
-    } catch (e) {
-      debugPrint('❌ Failed to load local dataset: $e');
-    }
-  }
-
-
 
   Future<void> _onMapCreated(mapbox.MapboxMap controller) async {
-    setState(() {
-      mapboxMapController = controller;
-    });
+    mapboxMapController = controller;
 
-    // Show the user puck.
+    // user puck
     await mapboxMapController?.location.updateSettings(
       mapbox.LocationComponentSettings(
         enabled: true,
@@ -274,14 +266,26 @@ class _MapScreenState extends State<MapScreen> {
       ),
     );
 
-    // If we already prepared a user-centered camera, apply it.
-    if (_initialCameraOptions != null) {
+    // focus target from AlertsPage, else initial camera
+    if (widget.focusLat != null && widget.focusLon != null) {
+      await mapboxMapController?.setCamera(
+        mapbox.CameraOptions(
+          center: mapbox.Point(
+            coordinates: mapbox.Position(widget.focusLon!, widget.focusLat!),
+          ),
+          zoom: widget.focusZoom ?? 18.0,
+        ),
+      );
+      if (widget.focusToast != null) {
+        _showMessage(widget.focusToast!);
+      }
+    } else if (_initialCameraOptions != null) {
       try {
         await mapboxMapController?.setCamera(_initialCameraOptions!);
       } catch (_) {}
     }
 
-    // Start listening to location updates and softly follow the user.
+    // softly follow user with debounce + rate limit
     try {
       final permission = await geolocator.Geolocator.checkPermission();
       if (permission == geolocator.LocationPermission.always ||
@@ -290,36 +294,50 @@ class _MapScreenState extends State<MapScreen> {
           accuracy: geolocator.LocationAccuracy.best,
           distanceFilter: 3,
         );
-        _positionStreamSub = geolocator.Geolocator.getPositionStream(locationSettings: settings).listen((pos) {
-          // Debounce frequent GPS updates to avoid overlapping flyTo calls which
-          // can cause ImageReader buffer exhaustion on Android.
+        _positionStreamSub = geolocator.Geolocator
+            .getPositionStream(locationSettings: settings)
+            .listen((pos) {
           _latestPosition = pos;
-          // Reset debounce timer
           _cameraDebounceTimer?.cancel();
-          _cameraDebounceTimer = Timer(const Duration(milliseconds: 450), () {
+          _cameraDebounceTimer =
+              Timer(const Duration(milliseconds: 450), () {
             final latest = _latestPosition;
             if (latest == null) return;
-            // Delegate to the rate-limited animator helper (no await here)
             _performCameraTo(latest);
           });
         });
       }
     } catch (_) {}
+
+    // Create annotations manager (alerts)
+    _alertAnnoMgr =
+        await mapboxMapController!.annotations.createPointAnnotationManager();
+
+    // register click listener
+    _annClicker = _PointAnnClicker((ann) {
+      final docId = _annIdToDoc[ann.id];
+      if (docId != null) {
+        final meta = _alertMeta[docId];
+        if (meta != null) {
+          _showAlertDetails(meta);
+        }
+      }
+    });
+    _alertAnnoMgr?.addOnPointAnnotationClickListener(_annClicker!);
+
+    // start listening to Firestore alerts and paint markers
+    _startAlertListener();
   }
 
-  // Rate-limited camera movement helper. Ensures we don't call flyTo/setCamera
-  // too frequently which can lead to ImageReader buffer exhaustion on Android.
   void _performCameraTo(geolocator.Position pos) {
     final now = DateTime.now().millisecondsSinceEpoch;
     final elapsed = now - _lastCameraUpdateMs;
-    // If we recently updated, keep pending and return
     if (elapsed < _minCameraIntervalMs) {
       _pendingPosition = pos;
       return;
     }
 
     _lastCameraUpdateMs = now;
-    // If animation in progress, stash pending and return
     if (_isAnimating) {
       _pendingPosition = pos;
       return;
@@ -327,10 +345,10 @@ class _MapScreenState extends State<MapScreen> {
 
     _isAnimating = true;
     final cam = mapbox.CameraOptions(
-      center: mapbox.Point(coordinates: mapbox.Position(pos.longitude, pos.latitude)),
+      center: mapbox.Point(
+          coordinates: mapbox.Position(pos.longitude, pos.latitude)),
       zoom: _initialCameraOptions?.zoom,
     );
-    // Fire-and-forget async animation, handle completion and process pending.
     () async {
       try {
         await mapboxMapController?.flyTo(
@@ -338,17 +356,33 @@ class _MapScreenState extends State<MapScreen> {
           mapbox.MapAnimationOptions(duration: 300, startDelay: 0),
         );
       } catch (_) {}
-      // Small cooldown before allowing next animation
       await Future.delayed(const Duration(milliseconds: 500));
       _isAnimating = false;
-      // If a pending position was set while animating, consume it now
       if (_pendingPosition != null) {
         final p = _pendingPosition!;
         _pendingPosition = null;
-        // schedule the next update slightly later to respect interval
-        Future.delayed(const Duration(milliseconds: 200), () => _performCameraTo(p));
+        Future.delayed(const Duration(milliseconds: 200),
+            () => _performCameraTo(p));
       }
     }();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Local dataset (UVA features) + search
+  // ---------------------------------------------------------------------------
+  Future<void> _loadUvaDataset() async {
+    try {
+      final data =
+          await rootBundle.loadString('assets/Engineering_Way_Buildings.geojson');
+      final geo = GeoJson();
+      await geo.parse(data, nameProperty: 'name');
+      setState(() {
+        _uvaFeatures = geo.features;
+        _datasetLoaded = true;
+      });
+    } catch (e) {
+      debugPrint('Failed to load local dataset: $e');
+    }
   }
 
   String? _loadTokenFromEnv() => dotenv.env['MAPBOX_ACCESS_TOKEN'];
@@ -356,18 +390,15 @@ class _MapScreenState extends State<MapScreen> {
   List<GeoJsonFeature> _findAllFeaturesByName(String query) {
     final q = query.toLowerCase();
     final matches = <GeoJsonFeature>[];
-
     for (final f in _uvaFeatures) {
       final props = f.properties ?? {};
       final name = props['name']?.toString().toLowerCase() ??
           props['entrance']?.toString().toLowerCase() ??
           props['building']?.toString().toLowerCase();
-
       if (name != null && name.contains(q)) {
         matches.add(f);
       }
     }
-
     return matches;
   }
 
@@ -379,46 +410,29 @@ class _MapScreenState extends State<MapScreen> {
 
     List<Map<String, dynamic>> combinedResults = [];
 
-    // 1. Search local dataset first
     if (_datasetLoaded) {
       final localMatches = _findAllFeaturesByName(query);
       for (final feature in localMatches) {
         if (feature.geometry is GeoJsonPoint) {
           final point = (feature.geometry as GeoJsonPoint).geoPoint;
-
-          // Try multiple property keys to find the name
           final props = feature.properties ?? {};
           final name = props['entrance']?.toString() ??
               props['building']?.toString() ??
               props['name']?.toString() ??
               'Unknown Location';
+          if (name == 'Unknown Location') continue;
 
-          // Skip features with no name (like empty point features)
-          if (name == 'Unknown Location') {
-            debugPrint('⚠️ Skipping feature with no name: $props');
-            continue; // Skip this feature
-          }
-
-          // Prefer entrance points over building polygons for routing
-          final isEntrance = feature.geometry is GeoJsonPoint && props['entrance'] != null;
-          final displayName = isEntrance ? name : name;
-
-          debugPrint('✅ Found: $displayName at [${point.longitude}, ${point.latitude}]');
-
-          // Format like Mapbox API results for consistency
           combinedResults.add({
-            'place_name': displayName,
-            'text': displayName,
+            'place_name': name,
+            'text': name,
             'center': [point.longitude, point.latitude],
             'isLocal': true,
-            'isEntrance': isEntrance,
             'properties': feature.properties,
           });
         }
       }
     }
 
-    // 2. Search Mapbox API
     final token = _loadTokenFromEnv();
     if (token != null) {
       final url = Uri.parse(
@@ -428,12 +442,9 @@ class _MapScreenState extends State<MapScreen> {
         if (resp.statusCode == 200) {
           final data = json.decode(resp.body) as Map<String, dynamic>;
           final features = (data['features'] as List<dynamic>?) ?? [];
-          combinedResults.addAll(
-              features.map((f) => {
-                ...(f as Map<String, dynamic>),
-                'isLocal': false,
-              }).toList()
-          );
+          combinedResults.addAll(features
+              .map((f) => {...(f as Map<String, dynamic>), 'isLocal': false})
+              .toList());
         }
       } catch (e) {
         debugPrint('Mapbox search error: $e');
@@ -446,19 +457,15 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _onSearchSubmit(String query) async {
-    // First try to search and populate suggestions
     await _searchPlaces(query);
-
     if (!mounted) return;
 
-    // If we have suggestions, select the first one
     if (_suggestions.isNotEmpty) {
       final first = _suggestions.first;
       await _selectSuggestion(first);
       return;
     }
 
-    // No results found
     _showMessage('No results found for "$query"');
     setState(() => _suggestions = []);
   }
@@ -477,7 +484,6 @@ class _MapScreenState extends State<MapScreen> {
     final destLon = coords[0].toDouble();
     final destLat = coords[1].toDouble();
 
-    // Get current location
     if (_currentLat == null || _currentLon == null) {
       try {
         final pos = await geolocator.Geolocator.getCurrentPosition(
@@ -497,18 +503,13 @@ class _MapScreenState extends State<MapScreen> {
       return;
     }
 
-    // Check if this is a local result
-    final isLocal = feature['isLocal'] == true;
-
-    // Fetch directions from current location to destination
-    final coordsStr = '${_currentLon!},${_currentLat!};$destLon,$destLat';
     final token = _loadTokenFromEnv();
     if (token == null) {
       _showMessage('Mapbox token not found');
       return;
     }
 
-    // Use walking profile for campus navigation
+    final coordsStr = '${_currentLon!},${_currentLat!};$destLon,$destLat';
     final url = Uri.parse(
         'https://api.mapbox.com/directions/v5/mapbox/walking/$coordsStr?geometries=geojson&steps=true&access_token=$token');
     try {
@@ -520,19 +521,16 @@ class _MapScreenState extends State<MapScreen> {
           final route = routes[0] as Map<String, dynamic>;
           final geometry = route['geometry'] as Map<String, dynamic>?;
           final coordsList = (geometry?['coordinates'] as List<dynamic>?) ?? [];
-
           if (coordsList.isEmpty) {
             _showMessage('No route geometry found');
             return;
           }
 
-          // Save current route coords for navigator
           _currentRouteCoords = coordsList
               .cast<List<dynamic>>()
               .map((c) => [(c[0] as num).toDouble(), (c[1] as num).toDouble()])
               .toList();
 
-          // Extract step-by-step instructions
           List<Map<String, dynamic>> stepsList = [];
           try {
             final legs = (route['legs'] as List<dynamic>?) ?? [];
@@ -541,16 +539,19 @@ class _MapScreenState extends State<MapScreen> {
               final steps = (legMap['steps'] as List<dynamic>?) ?? [];
               for (final s in steps) {
                 final step = s as Map<String, dynamic>;
-                final instr = (step['maneuver'] as Map<String, dynamic>?)?['instruction'] as String?;
-                final dist = (step['distance'] as num?)?.toDouble() ?? 0.0;
+                final instr =
+                    (step['maneuver'] as Map<String, dynamic>?)?['instruction']
+                        as String?;
+                final dist =
+                    (step['distance'] as num?)?.toDouble() ?? 0.0;
                 if (instr != null) {
-                  stepsList.add({'instruction': instr, 'distance': dist, 'raw': step});
+                  stepsList.add(
+                      {'instruction': instr, 'distance': dist, 'raw': step});
                 }
               }
             }
           } catch (_) {}
 
-          // Compute start/end indices on the route coords for each step
           if (stepsList.isNotEmpty && _currentRouteCoords != null) {
             final coords = _currentRouteCoords!;
             int lastIdx = 0;
@@ -560,14 +561,17 @@ class _MapScreenState extends State<MapScreen> {
               int endIdx = coords.length - 1;
               try {
                 final raw = step['raw'] as Map<String, dynamic>?;
-                final maneuver = (raw?['maneuver'] as Map<String, dynamic>?)?['location'] as List<dynamic>?;
+                final maneuver =
+                    (raw?['maneuver'] as Map<String, dynamic>?)?['location']
+                        as List<dynamic>?;
                 if (maneuver != null && maneuver.length >= 2) {
                   final mLon = (maneuver[0] as num).toDouble();
                   final mLat = (maneuver[1] as num).toDouble();
                   double bestDist = double.infinity;
                   int bestIdx = lastIdx;
                   for (int i = lastIdx; i < coords.length; i++) {
-                    final d = _haversineDistanceCoords([coords[i][0], coords[i][1]], [mLon, mLat]);
+                    final d = _haversineDistanceCoords(
+                        [coords[i][0], coords[i][1]], [mLon, mLat]);
                     if (d < bestDist) {
                       bestDist = d;
                       bestIdx = i;
@@ -579,7 +583,8 @@ class _MapScreenState extends State<MapScreen> {
                   final stepDist = step['distance'] as double? ?? 0.0;
                   double acc = 0.0;
                   for (int i = lastIdx; i < coords.length - 1; i++) {
-                    final seg = _haversineDistanceCoords(coords[i], coords[i + 1]);
+                    final seg =
+                        _haversineDistanceCoords(coords[i], coords[i + 1]);
                     acc += seg;
                     if (acc >= stepDist) {
                       endIdx = i + 1;
@@ -601,17 +606,8 @@ class _MapScreenState extends State<MapScreen> {
             _currentRouteSteps = null;
           }
 
-          // Draw the route
           await _drawRoute(coordsList.cast<List<dynamic>>());
-
-          // Show success message
-          if (isLocal) {
-            _showMessage('Route to ${feature['text']} from local dataset');
-          } else {
-            _showMessage('Route found');
-          }
-
-          // Trigger a state update to show the RouteNavigator
+          _showMessage('Route found');
           setState(() {});
         } else {
           _showMessage('No routes found');
@@ -637,7 +633,7 @@ class _MapScreenState extends State<MapScreen> {
       if (lon < minLon) minLon = lon;
       if (lon > maxLon) maxLon = lon;
       if (lat < minLat) minLat = lat;
-      if (lat > maxLat) maxLat = lat;
+      if (lat > maxLat) maxLat = maxLat;
     }
     return {
       'minLon': minLon,
@@ -647,7 +643,6 @@ class _MapScreenState extends State<MapScreen> {
     };
   }
 
-  // Haversine distance helper (meters)
   double _haversineDistanceCoords(List<double> a, List<double> b) {
     const r = 6371000.0;
     final lat1 = a[1];
@@ -658,9 +653,11 @@ class _MapScreenState extends State<MapScreen> {
     final dLon = (lon2 - lon1) * (math.pi / 180.0);
     final radLat1 = lat1 * (math.pi / 180.0);
     final radLat2 = lat2 * (math.pi / 180.0);
-    final aHarv =
-        (math.sin(dLat / 2) * math.sin(dLat / 2)) +
-            (math.cos(radLat1) * math.cos(radLat2) * math.sin(dLon / 2) * math.sin(dLon / 2));
+    final aHarv = (math.sin(dLat / 2) * math.sin(dLat / 2)) +
+        (math.cos(radLat1) *
+            math.cos(radLat2) *
+            math.sin(dLon / 2) *
+            math.sin(dLon / 2));
     final c = 2 * math.atan2(math.sqrt(aHarv), math.sqrt(1 - aHarv));
     return r * c;
   }
@@ -680,7 +677,6 @@ class _MapScreenState extends State<MapScreen> {
     const srcId = 'route_source';
     const layerId = 'route_layer';
 
-    // remove old
     try {
       if (await mapboxMapController?.style.styleLayerExists(layerId) == true) {
         await mapboxMapController?.style.removeStyleLayer(layerId);
@@ -706,18 +702,24 @@ class _MapScreenState extends State<MapScreen> {
       ),
     );
 
-    final bbox = _computeBBoxFromCoordsList(coordsList);
+    final bbox = _computeBBoxFromCoordsList(
+      coordsList
+          .map((e) => [(e[0] as num).toDouble(), (e[1] as num).toDouble()])
+          .toList(),
+    );
     final centerLon = (bbox['minLon']! + bbox['maxLon']!) / 2;
     final centerLat = (bbox['minLat']! + bbox['maxLat']!) / 2;
 
-  final points = coordsList
-    .map((p) => mapbox.Point(
-      coordinates: mapbox.Position(
-        (p[0] as num).toDouble(), (p[1] as num).toDouble())))
-    .toList();
+    final points = coordsList
+        .map((p) => mapbox.Point(
+              coordinates: mapbox.Position(
+                  (p[0] as num).toDouble(), (p[1] as num).toDouble()),
+            ))
+        .toList();
 
     try {
-      final cameraOptions = await mapboxMapController?.cameraForCoordinatesPadding(
+      final cameraOptions =
+          await mapboxMapController?.cameraForCoordinatesPadding(
         points,
         mapbox.CameraOptions(),
         mapbox.MbxEdgeInsets(top: 40, left: 40, bottom: 40, right: 40),
@@ -729,40 +731,221 @@ class _MapScreenState extends State<MapScreen> {
       } else {
         await mapboxMapController?.setCamera(
           mapbox.CameraOptions(
-              center: mapbox.Point(coordinates: mapbox.Position(centerLon, centerLat)),
-              zoom: 12.0),
+            center: mapbox.Point(
+              coordinates: mapbox.Position(centerLon, centerLat),
+            ),
+            zoom: 12.0,
+          ),
         );
       }
     } catch (_) {
-  await mapboxMapController?.setCamera(
-    mapbox.CameraOptions(
-    center: mapbox.Point(coordinates: mapbox.Position(centerLon, centerLat)),
-    zoom: 12.0),
-  );
+      await mapboxMapController?.setCamera(
+        mapbox.CameraOptions(
+          center: mapbox.Point(
+              coordinates: mapbox.Position(centerLon, centerLat)),
+          zoom: 12.0,
+        ),
+      );
     }
   }
 
   void _showMessage(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(msg)));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  GeoJsonFeature? _findFeatureByName(String query) {
-    final q = query.toLowerCase();
-    for (final f in _uvaFeatures) {
-      final props = f.properties ?? {};
-      final nameFields = [
-        props['name']?.toString().toLowerCase(),
-        props['building']?.toString().toLowerCase(),
-        props['entrance']?.toString().toLowerCase(),
-      ];
-      for (final name in nameFields) {
-        if (name != null && name.contains(q)) return f;
+  // ---------------------------------------------------------------------------
+  // ALERTS: Firestore -> yellow "!" markers + details sheet
+  // ---------------------------------------------------------------------------
+  void _startAlertListener() {
+    _alertsSub?.cancel();
+    _alertsSub = FirebaseFirestore.instance
+        .collection('alerts')
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .listen((snap) async {
+      final currentIds = <String>{};
+      for (final doc in snap.docs) {
+        currentIds.add(doc.id);
+        final data = doc.data();
+        if (data['locationCoords'] is GeoPoint) {
+          final gp = data['locationCoords'] as GeoPoint;
+          await _addOrUpdateAlertMarker(
+            doc.id,
+            gp.latitude,
+            gp.longitude,
+            data,
+          );
+        }
       }
-    }
-    return null;
+
+      // Remove any markers that no longer exist in the query
+      final toRemove = _docToAnnotation.keys
+          .where((id) => !currentIds.contains(id))
+          .toList();
+      for (final id in toRemove) {
+        final ann = _docToAnnotation[id];
+        if (ann != null) {
+          try {
+            await _alertAnnoMgr?.delete(ann);
+          } catch (_) {}
+        }
+        _docToAnnotation.remove(id);
+        _alertMeta.remove(id);
+        _annIdToDoc.removeWhere((k, v) => v == id);
+      }
+    });
   }
 
+  Future<void> _addOrUpdateAlertMarker(
+    String docId,
+    double lat,
+    double lon,
+    Map<String, dynamic> data,
+  ) async {
+    if (mapboxMapController == null || _alertAnnoMgr == null) return;
 
+    // Save metadata for info sheet
+    _alertMeta[docId] = {
+      'title': (data['title'] ?? '').toString(),
+      'description': (data['description'] ?? '').toString(),
+      'specificLocation': (data['specificLocation'] ?? '').toString(),
+      'reportedDate': data['reportedDate'],
+      'createdAt': data['createdAt'],
+      'lat': lat,
+      'lon': lon,
+    };
+
+    // If already exists, delete and recreate (simple approach)
+    final existing = _docToAnnotation[docId];
+    if (existing != null) {
+      try {
+        await _alertAnnoMgr?.delete(existing);
+      } catch (_) {}
+      _docToAnnotation.remove(docId);
+      _annIdToDoc.removeWhere((k, v) => v == docId);
+    }
+
+    final iconBytes = await _makeAlertIcon(); // yellow circle with “!”
+    final opts = mapbox.PointAnnotationOptions(
+      geometry: mapbox.Point(coordinates: mapbox.Position(lon, lat)),
+      image: iconBytes, // <-- use bytes here for 2.12.0
+      iconSize: 1.0,
+    );
+
+    final ann = await _alertAnnoMgr!.create(opts);
+    if (ann != null) {
+      _docToAnnotation[docId] = ann;
+      _annIdToDoc[ann.id] = docId; // ann.id is a String in 2.12.0
+    }
+  }
+
+  void _showAlertDetails(Map<String, dynamic> meta) {
+    final ts = meta['reportedDate'] as Timestamp?;
+    final when = ts != null ? ts.toDate() : null;
+    final whenStr =
+        when != null ? '${when.year}-${when.month.toString().padLeft(2, '0')}-${when.day.toString().padLeft(2, '0')}' : 'N/A';
+
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (_) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                meta['title']?.toString().isNotEmpty == true
+                    ? meta['title']
+                    : 'Alert',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              if ((meta['specificLocation'] as String?)?.isNotEmpty == true)
+                Text('Location: ${meta['specificLocation']}'),
+              const SizedBox(height: 6),
+              Text('Date: $whenStr'),
+              const SizedBox(height: 12),
+              if ((meta['description'] as String?)?.isNotEmpty == true)
+                Text(meta['description']),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Icon(Icons.location_on, size: 18),
+                  const SizedBox(width: 6),
+                  Text('(${meta['lat']?.toStringAsFixed(6)}, ${meta['lon']?.toStringAsFixed(6)})'),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// Paint a yellow circular pin with a black exclamation mark, return PNG bytes.
+  Future<Uint8List> _makeAlertIcon({double size = 96}) async {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final center = Offset(size / 2, size / 2);
+    final radius = size * 0.45;
+
+    // Outer circle (yellow)
+    final yellow = Paint()..color = const Color(0xFFFFD54F); // amber-ish
+    canvas.drawCircle(center, radius, yellow);
+
+    // Dark stroke
+    final stroke = Paint()
+      ..color = const Color(0xFF333333)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size * 0.04;
+    canvas.drawCircle(center, radius, stroke);
+
+    // "!" mark
+    final textPainter = TextPainter(
+      text: TextSpan(
+        text: '!',
+        style: TextStyle(
+          color: const Color(0xFF333333),
+          fontSize: size * 0.7,
+          fontWeight: FontWeight.w900,
+          height: 1.0,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.center,
+    );
+    textPainter.layout();
+    final tpOffset = Offset(
+      center.dx - textPainter.width / 2,
+      center.dy - textPainter.height / 2 + size * 0.02,
+    );
+    textPainter.paint(canvas, tpOffset);
+
+    final picture = recorder.endRecording();
+    final img = await picture.toImage(size.toInt(), size.toInt());
+    final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+    return byteData!.buffer.asUint8List();
+  }
+}
+
+// Concrete listener required by mapbox_maps_flutter 2.12.0
+class _PointAnnClicker implements mapbox.OnPointAnnotationClickListener {
+  _PointAnnClicker(this.onClick);
+  final void Function(mapbox.PointAnnotation) onClick;
+
+  @override
+  void onPointAnnotationClick(mapbox.PointAnnotation annotation) {
+    onClick(annotation);
+  }
 }
