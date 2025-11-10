@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_auth_service.dart';
 import 'login_page.dart';
 import 'widgets/taskbar.dart';
+import 'widgets/wahoo_logo.dart';
 import 'map.dart';
 import 'alerts_page.dart';
 
@@ -278,10 +279,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         // Logo
-                        Image.asset(
-                          'assets/WahooWayBlue.png',
-                          height: 60,
-                        ),
+                        const WahooLogo(height: 60),
                         const SizedBox(width: 20),
                         // Avatar with edit (to the right of the logo)
                         Stack(

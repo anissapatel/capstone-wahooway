@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'firebase_auth_service.dart';
+import 'widgets/wahoo_logo.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class SignupPage extends StatefulWidget {
@@ -72,10 +73,7 @@ class _SignupPageState extends State<SignupPage> {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(bottom: 40),
-                  child: Image.asset(
-                    'assets/WahooWayBlue.png',
-                    height: 80,
-                  ),
+                  child: const WahooLogo(height: 80),
                 ),
                 Center(
                   child: Text(

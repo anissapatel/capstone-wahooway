@@ -16,6 +16,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:geojson/geojson.dart';
 
 import 'login_page.dart';
+import 'theme_controller.dart';
+import 'widgets/wahoo_logo.dart';
 import 'route_navigator.dart';
 import 'firebase_auth_service.dart';
 import 'widgets/taskbar.dart';
@@ -43,6 +45,17 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   final TextEditingController _searchController = TextEditingController();
+  
+  // Mapbox style URLs
+  static const _lightStyleUrl = 'mapbox://styles/mapbox/streets-v12'; // More colorful light theme with building colors
+  static const _darkStyleUrl = 'mapbox://styles/mapbox/navigation-night-v1'; // More vibrant dark theme with better contrast
+
+  void _updateMapStyle() {
+    if (mapboxMapController == null) return;
+    final isDark = ThemeController.instance.mode.value == ThemeMode.dark;
+    final styleUrl = isDark ? _darkStyleUrl : _lightStyleUrl;
+    mapboxMapController?.style.setStyleURI(styleUrl);
+  }
   List<Map<String, dynamic>> _suggestions = [];
 
   double? _currentLat;
@@ -126,10 +139,16 @@ class _MapScreenState extends State<MapScreen> {
             icon: const Icon(Icons.search),
             onPressed: () => _onSearchSubmit(_searchController.text),
           ),
-          IconButton(
-            tooltip: 'Log out',
-            icon: const Icon(Icons.logout),
-            onPressed: _logout,
+          // Theme toggle (appears only on Map page)
+          ValueListenableBuilder<ThemeMode>(
+            valueListenable: ThemeController.instance.mode,
+            builder: (context, mode, child) {
+              return IconButton(
+                tooltip: 'Toggle theme',
+                icon: Icon(mode == ThemeMode.dark ? Icons.light_mode : Icons.dark_mode),
+                onPressed: () => ThemeController.instance.toggle(),
+              );
+            },
           ),
         ],
       ),
@@ -173,13 +192,7 @@ class _MapScreenState extends State<MapScreen> {
           Positioned(
             top: 16,
             right: 16,
-            child: Opacity(
-              opacity: 0.6,
-              child: Image.asset(
-                'assets/WahooWayBlue.png',
-                height: 40,
-              ),
-            ),
+            child: WahooLogo(opacity: 0.6),
           ),
         ],
       ),
@@ -268,6 +281,12 @@ class _MapScreenState extends State<MapScreen> {
 
   Future<void> _onMapCreated(mapbox.MapboxMap controller) async {
     mapboxMapController = controller;
+    
+    // Initial map style based on current theme
+    _updateMapStyle();
+    
+    // Listen to theme changes and update map style
+    ThemeController.instance.mode.addListener(_updateMapStyle);
 
     // user puck
     await mapboxMapController?.location.updateSettings(

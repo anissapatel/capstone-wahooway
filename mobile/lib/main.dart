@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
 import 'package:device_preview/device_preview.dart';
 import 'map.dart'; // defines MapScreen
+import 'theme_controller.dart';
 import 'login_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -68,12 +69,15 @@ class MyApp extends StatelessWidget {
       onSecondary: Colors.white,
     );
 
-    return MaterialApp(
-      locale: DevicePreview.locale(context),
-      builder: DevicePreview.appBuilder,
-      debugShowCheckedModeBanner: false,
-      title: 'WahooWay',
-      theme: ThemeData(
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: ThemeController.instance.mode,
+      builder: (context, themeMode, _) {
+        return MaterialApp(
+          locale: DevicePreview.locale(context),
+          builder: DevicePreview.appBuilder,
+          debugShowCheckedModeBanner: false,
+          title: 'WahooWay',
+          theme: ThemeData(
         colorScheme: scheme,
         useMaterial3: true,
         brightness: Brightness.light,
@@ -126,8 +130,10 @@ class MyApp extends StatelessWidget {
           foregroundColor: Colors.white,
         ),
       ),
-      themeMode: ThemeMode.light,
-      home: _chooseHome(),
+          themeMode: themeMode,
+          home: _chooseHome(),
+        );
+      },
     );
   }
 
