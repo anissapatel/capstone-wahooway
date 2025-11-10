@@ -271,25 +271,40 @@ class _ProfilePageState extends State<ProfilePage> {
               key: _formKey,
               child: Column(
                 children: [
-                  // Avatar with edit
-                  Stack(
-                    alignment: Alignment.bottomRight,
-                    children: [
-                      CircleAvatar(
-                        radius: 56,
-                        backgroundImage: _photoUrl != null ? NetworkImage(_photoUrl!) : null,
-                        child: _photoUrl == null ? const Icon(Icons.person, size: 48) : null,
-                      ),
-                      Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: FloatingActionButton.small(
-                          onPressed: _saving ? null : _pickAndUploadPhoto,
-                          tooltip: 'Change photo',
-                          child: const Icon(Icons.edit),
+                  // Logo on the left and avatar to its right (side-by-side)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 20),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        // Logo
+                        Image.asset(
+                          'assets/WahooWayBlue.png',
+                          height: 60,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 20),
+                        // Avatar with edit (to the right of the logo)
+                        Stack(
+                          alignment: Alignment.bottomRight,
+                          children: [
+                            CircleAvatar(
+                              radius: 56,
+                              backgroundImage: _photoUrl != null ? NetworkImage(_photoUrl!) : null,
+                              child: _photoUrl == null ? const Icon(Icons.person, size: 48) : null,
+                            ),
+                            Positioned(
+                              right: 0,
+                              bottom: 0,
+                              child: FloatingActionButton.small(
+                                onPressed: _saving ? null : _pickAndUploadPhoto,
+                                tooltip: 'Change photo',
+                                child: const Icon(Icons.edit),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 16),
 

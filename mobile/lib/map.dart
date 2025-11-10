@@ -170,6 +170,17 @@ class _MapScreenState extends State<MapScreen> {
                 steps: _currentRouteSteps,
               ),
             ),
+          Positioned(
+            top: 16,
+            right: 16,
+            child: Opacity(
+              opacity: 0.6,
+              child: Image.asset(
+                'assets/WahooWayBlue.png',
+                height: 40,
+              ),
+            ),
+          ),
         ],
       ),
       bottomNavigationBar: Taskbar(currentIndex: 1, onTap: (idx) async {

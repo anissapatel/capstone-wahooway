@@ -70,6 +70,13 @@ class _SignupPageState extends State<SignupPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 40),
+                  child: Image.asset(
+                    'assets/WahooWayBlue.png',
+                    height: 80,
+                  ),
+                ),
                 Center(
                   child: Text(
                     'Sign Up',

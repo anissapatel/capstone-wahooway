@@ -42,3 +42,5 @@ flutter:
   assets:
     - .env
     - assets/Engineering_Way_Buildings.geojson
+    - assets/WahooWayBlue.png
+    - assets/WahooWayWhite.png

@@ -72,10 +72,11 @@ class MyApp extends StatelessWidget {
       locale: DevicePreview.locale(context),
       builder: DevicePreview.appBuilder,
       debugShowCheckedModeBanner: false,
-      title: 'Login Demo',
+      title: 'WahooWay',
       theme: ThemeData(
         colorScheme: scheme,
         useMaterial3: true,
+        brightness: Brightness.light,
         appBarTheme: AppBarTheme(
           backgroundColor: Colors.white,
           foregroundColor: uvaBlue,
@@ -99,6 +100,33 @@ class MyApp extends StatelessWidget {
           ),
         ),
       ),
+      darkTheme: ThemeData(
+        colorScheme: ColorScheme.dark(
+          primary: uvaOrange,
+          secondary: uvaBlue,
+          surface: const Color(0xFF121212),
+          background: const Color(0xFF121212),
+        ),
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFF121212),
+          foregroundColor: Colors.white,
+          elevation: 1,
+          iconTheme: IconThemeData(color: Colors.white),
+          titleTextStyle: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w600),
+        ),
+        bottomNavigationBarTheme: BottomNavigationBarThemeData(
+          backgroundColor: const Color(0xFF121212),
+          selectedItemColor: uvaOrange,
+          unselectedItemColor: Colors.white70,
+        ),
+        floatingActionButtonTheme: FloatingActionButtonThemeData(
+          backgroundColor: uvaOrange,
+          foregroundColor: Colors.white,
+        ),
+      ),
+      themeMode: ThemeMode.light,
       home: _chooseHome(),
     );
   }
