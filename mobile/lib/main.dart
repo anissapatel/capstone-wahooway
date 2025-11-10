@@ -30,7 +30,7 @@ Future<void> main() async {
 
   runApp(
     DevicePreview(
-      enabled: true,
+      enabled: false,
       builder: (context) => MyApp(
         initialLoggedIn: loggedIn,
         firebaseConfigured: firebaseConfigured,

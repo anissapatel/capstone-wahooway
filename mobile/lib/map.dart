@@ -101,6 +101,11 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   void dispose() {
+    // Remove theme listener to avoid leaks
+    try {
+      ThemeController.instance.mode.removeListener(_updateMapStyle);
+    } catch (_) {}
+
     _positionStreamSub?.cancel();
     _cameraDebounceTimer?.cancel();
     _alertsSub?.cancel();
@@ -116,21 +121,29 @@ class _MapScreenState extends State<MapScreen> {
       appBar: AppBar(
         title: SizedBox(
           height: 40,
-          child: TextField(
-            controller: _searchController,
-            textInputAction: TextInputAction.search,
-            decoration: const InputDecoration(
-              hintText: 'Search places',
-              filled: true,
-              fillColor: Colors.white,
-              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.all(Radius.circular(8)),
-                borderSide: BorderSide.none,
-              ),
-            ),
-            onChanged: (v) => _searchPlaces(v),
-            onSubmitted: (v) => _onSearchSubmit(v),
+          child: ValueListenableBuilder<ThemeMode>(
+            valueListenable: ThemeController.instance.mode,
+            builder: (context, mode, _) {
+              final isDark = mode == ThemeMode.dark;
+              return TextField(
+                controller: _searchController,
+                textInputAction: TextInputAction.search,
+                style: TextStyle(color: isDark ? Colors.white : Colors.black),
+                decoration: InputDecoration(
+                  hintText: 'Search places',
+                  hintStyle: TextStyle(color: isDark ? Colors.white70 : Colors.black45),
+                  filled: true,
+                  fillColor: isDark ? Colors.grey[850] : Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  border: const OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(8)),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                onChanged: (v) => _searchPlaces(v),
+                onSubmitted: (v) => _onSearchSubmit(v),
+              );
+            },
           ),
         ),
         actions: [

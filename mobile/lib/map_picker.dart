@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'package:geolocator/geolocator.dart' as geolocator;
+import 'theme_controller.dart';
+
+// Mapbox style URLs (keep consistent with main map)
+const _pickerLightStyle = 'mapbox://styles/mapbox/streets-v12';
+const _pickerDarkStyle = 'mapbox://styles/mapbox/navigation-night-v1';
 
 class MapPickerPage extends StatefulWidget {
   const MapPickerPage({super.key});
@@ -18,7 +23,9 @@ class _MapPickerPageState extends State<MapPickerPage> {
 
   @override
   void dispose() {
-    // no-op
+    try {
+      ThemeController.instance.mode.removeListener(_updateMapStyle);
+    } catch (_) {}
     super.dispose();
   }
 
@@ -27,18 +34,32 @@ class _MapPickerPageState extends State<MapPickerPage> {
       _mapController = controller;
       _mapReady = true;
     });
+    // Set initial style and listen for theme changes
+    _updateMapStyle();
+    ThemeController.instance.mode.addListener(_updateMapStyle);
 
     // If we have an initial location, move the camera there.
     if (_initLat != null && _initLon != null) {
       try {
         await _mapController?.setCamera(
           mapbox.CameraOptions(
-            // center: mapbox.Point(coordinates: mapbox.Position(_initLon!, _initLat!)),
-            center: mapbox.Point(coordinates: mapbox.Position(_initLat!, _initLon!)),
+            // Note: Position expects (lon, lat)
+            center: mapbox.Point(coordinates: mapbox.Position(_initLon!, _initLat!)),
             zoom: 16.0,
           ),
         );
       } catch (_) {}
+    }
+  }
+
+  void _updateMapStyle() {
+    if (_mapController == null) return;
+    final isDark = ThemeController.instance.mode.value == ThemeMode.dark;
+    final style = isDark ? _pickerDarkStyle : _pickerLightStyle;
+    try {
+      _mapController?.style.setStyleURI(style);
+    } catch (e) {
+      debugPrint('Failed to set picker style: $e');
     }
   }
 

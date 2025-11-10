@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'widgets/taskbar.dart';
+import 'widgets/wahoo_logo.dart';
 import 'map.dart';
 import 'profile_page.dart';
 import 'firebase_auth_service.dart';
@@ -118,12 +119,9 @@ class _AlertsPageState extends State<AlertsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 20),
-                child: Image.asset(
-                  'assets/WahooWayBlue.png',
-                  height: 60,
-                ),
+              const Padding(
+                padding: EdgeInsets.only(bottom: 20),
+                child: WahooLogo(height: 60),
               ),
               TextFormField(
                 controller: _titleController,
