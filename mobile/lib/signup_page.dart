@@ -21,32 +21,34 @@ class _SignupPageState extends State<SignupPage> {
     }
   }
 
-  Future<void> _createAccount() async {
-    try {
-      await FirebaseAuthService.signUp(
-        _emailController.text.trim(),
-        _passwordController.text,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Account created 🎉')),
-      );
-      Navigator.pop(context); // back to login
-    } on FirebaseAuthException catch (e) {
-      String msg = 'Failed to create account';
-      if (e.code == 'weak-password') msg = 'Password is too weak';
-      if (e.code == 'email-already-in-use') msg = 'Email already in use';
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$msg (${e.code})')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e')),
-      );
-    }
+Future<void> _createAccount() async {
+  try {
+    await FirebaseAuthService.signUp(
+      _emailController.text.trim(),
+      _passwordController.text,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Account created 🎉')),
+    );
+    Navigator.pop(context); // back to login
+  } on FirebaseAuthException catch (e) {
+    String msg = 'Failed to create account';
+    if (e.code == 'weak-password') msg = 'Password must be at least 6 characters';
+    if (e.code == 'email-already-in-use') msg = 'Email already in use';
+    if (e.code == 'invalid-email') msg = 'Enter a valid email address';
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg)), // removed (e.code)
+    );
+  } catch (e) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Error: $e')),
+    );
   }
+}
+
 
   @override
   Widget build(BuildContext context) {

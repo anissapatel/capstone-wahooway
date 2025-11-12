@@ -1,23 +1,24 @@
 import 'dart:async';
+import 'dart:math' as math;
 
-import 'package:cloud_firestore/cloud_firestore.dart'; // for Timestamp
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:geolocator/geolocator.dart' as geolocator;
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../firebase_auth_service.dart';
 import '../login_page.dart';
+import '../route_navigator.dart';
+import '../widgets/taskbar.dart';
 import '../profile_page.dart';
 import '../alerts_page.dart';
+import '../firebase_auth_service.dart';
 import '../theme_controller.dart';
-import '../widgets/taskbar.dart';
-import '../widgets/wahoo_logo.dart';
 
 import 'alerts_controller.dart';
-import 'search_controller.dart';
 import 'map_utils.dart';
+import 'search_controller.dart' as appsearch;
 
 class MapScreen extends StatefulWidget {
   final double? focusLat;
@@ -38,35 +39,32 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen> {
-  final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _searchField = TextEditingController();
+  late final appsearch.AppSearchController _search =
+      appsearch.AppSearchController(onRouteChanged: () => setState(() {}));
 
-  // Styles
-  static const _lightStyleUrl = 'mapbox://styles/mapbox/streets-v12';
-  static const _darkStyleUrl  = 'mapbox://styles/mapbox/navigation-night-v1';
+  // Map + camera follow
+  mapbox.MapboxMap? _map;
+  mapbox.CameraOptions? _initialCam;
+  StreamSubscription<geolocator.Position>? _posSub;
+  geolocator.Position? _latestPos;
+  Timer? _camDebounce;
+  bool _animating = false;
+  geolocator.Position? _pending;
+  int _lastUpdateMs = 0;
+  static const _minIntervalMs = 250;
 
-  void _updateMapStyle() {
-    if (mapboxMapController == null) return;
-    final isDark = ThemeController.instance.mode.value == ThemeMode.dark;
-    mapboxMapController?.style.setStyleURI(isDark ? _darkStyleUrl : _lightStyleUrl);
-  }
+  double? _currLat, _currLon;
 
-  mapbox.MapboxMap? mapboxMapController;
-  mapbox.CameraOptions? _initialCameraOptions;
+  // Alerts
+  late final AlertsController _alerts =
+      AlertsController((docId, meta) => _showAlertSheet(docId, meta));
 
-  StreamSubscription<geolocator.Position>? _positionStreamSub;
-  geolocator.Position? _latestPosition;
-  Timer? _cameraDebounceTimer;
-  bool _isAnimating = false;
-  geolocator.Position? _pendingPosition;
-  int _lastCameraUpdateMs = 0;
-  static const int _minCameraIntervalMs = 250;
-
-  double? _currentLat;
-  double? _currentLon;
-
-  // controllers
-  AlertsController? _alerts;
-  PlacesSearchController? _search;
+  // UI
+  String get _styleUrl =>
+      ThemeController.instance.mode.value == ThemeMode.dark
+          ? 'mapbox://styles/mapbox/navigation-night-v1'
+          : 'mapbox://styles/mapbox/streets-v12';
 
   @override
   void initState() {
@@ -76,48 +74,51 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   void dispose() {
-    ThemeController.instance.mode.removeListener(_updateMapStyle);
-    _positionStreamSub?.cancel();
-    _cameraDebounceTimer?.cancel();
-    _alerts?.dispose();
+    _posSub?.cancel();
+    _camDebounce?.cancel();
+    _alerts.detach();
     super.dispose();
   }
 
-  // UI ------------------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
+    final suggestions = _search.suggestions;
+    final routeCoords = _search.routeCoords;
+    final routeSteps = _search.routeSteps;
+
     return Scaffold(
       appBar: AppBar(
         title: SizedBox(
           height: 40,
-          child: ValueListenableBuilder<ThemeMode>(
+          child: ValueListenableBuilder(
             valueListenable: ThemeController.instance.mode,
-            builder: (_, mode, __) {
+            builder: (context, mode, _) {
               final isDark = mode == ThemeMode.dark;
               return TextField(
-                controller: _searchController,
+                controller: _searchField,
                 textInputAction: TextInputAction.search,
                 style: TextStyle(color: isDark ? Colors.white : Colors.black),
                 decoration: InputDecoration(
                   hintText: 'Search places',
-                  hintStyle: TextStyle(color: isDark ? Colors.white70 : Colors.black45),
+                  hintStyle:
+                      TextStyle(color: isDark ? Colors.white70 : Colors.black45),
                   filled: true,
                   fillColor: isDark ? Colors.grey[850] : Colors.white,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   border: const OutlineInputBorder(
                     borderRadius: BorderRadius.all(Radius.circular(8)),
                     borderSide: BorderSide.none,
                   ),
                 ),
-                onChanged: (v) => _search?.searchPlaces(v).then((_) => setState(() {})),
-                onSubmitted: (v) async {
-                  await _search?.searchPlaces(v);
-                  if (_search?.suggestions.isNotEmpty == true) {
-                    await _search?.selectSuggestion(_search!.suggestions.first);
+                onChanged: _search.searchPlaces,
+                onSubmitted: (q) async {
+                  await _search.searchPlaces(q);
+                  if (_search.suggestions.isNotEmpty) {
+                    await _handleSelect(_search.suggestions.first);
                   } else {
-                    _showMessage('No results for "$v"');
+                    _snack('No results for "$q"');
                   }
-                  setState(() {});
                 },
               );
             },
@@ -128,35 +129,41 @@ class _MapScreenState extends State<MapScreen> {
             tooltip: 'Search',
             icon: const Icon(Icons.search),
             onPressed: () async {
-              final v = _searchController.text;
-              await _search?.searchPlaces(v);
-              if (_search?.suggestions.isNotEmpty == true) {
-                await _search?.selectSuggestion(_search!.suggestions.first);
+              final q = _searchField.text;
+              await _search.searchPlaces(q);
+              if (_search.suggestions.isNotEmpty) {
+                await _handleSelect(_search.suggestions.first);
               } else {
-                _showMessage('No results for "$v"');
+                _snack('No results for "$q"');
               }
-              setState(() {});
             },
           ),
-          ValueListenableBuilder<ThemeMode>(
+          ValueListenableBuilder(
             valueListenable: ThemeController.instance.mode,
-            builder: (context, mode, child) {
+            builder: (context, mode, _) {
               return IconButton(
                 tooltip: 'Toggle theme',
-                icon: Icon(mode == ThemeMode.dark ? Icons.light_mode : Icons.dark_mode),
+                icon: Icon(
+                    mode == ThemeMode.dark ? Icons.light_mode : Icons.dark_mode),
                 onPressed: () => ThemeController.instance.toggle(),
               );
             },
+          ),
+          IconButton(
+            tooltip: 'Log out',
+            icon: const Icon(Icons.logout),
+            onPressed: _logout,
           ),
         ],
       ),
       body: Stack(
         children: [
           mapbox.MapWidget(
+            styleUri: _styleUrl,
+            cameraOptions: _initialCam,
             onMapCreated: _onMapCreated,
-            cameraOptions: _initialCameraOptions,
           ),
-          if (_search?.suggestions.isNotEmpty == true)
+          if (suggestions.isNotEmpty)
             Positioned(
               top: kToolbarHeight + 8,
               left: 8,
@@ -164,59 +171,275 @@ class _MapScreenState extends State<MapScreen> {
               child: Card(
                 child: ListView.builder(
                   shrinkWrap: true,
-                  itemCount: _search!.suggestions.length,
-                  itemBuilder: (_, i) {
-                    final f = _search!.suggestions[i];
+                  itemCount: suggestions.length,
+                  itemBuilder: (ctx, i) {
+                    final f = suggestions[i];
                     final name = f['place_name'] ?? f['text'] ?? '';
                     return ListTile(
                       title: Text(name),
-                      onTap: () async {
-                        _searchController.text = name;
-                        _search!.suggestions.clear();
-                        setState(() {});
-                        await _search!.selectSuggestion(f);
-                      },
+                      onTap: () => _handleSelect(f),
                     );
                   },
                 ),
               ),
             ),
-          Positioned(
-            top: 16,
-            right: 16,
-            child: WahooLogo(opacity: 0.6),
-          ),
+          if (routeCoords != null && routeCoords.isNotEmpty)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 24,
+              child: RouteNavigator(
+                routeCoords: routeCoords,
+                mapController: _map,
+                steps: routeSteps,
+              ),
+            ),
         ],
       ),
-      bottomNavigationBar: Taskbar(currentIndex: 1, onTap: (idx) async {
+      bottomNavigationBar: Taskbar(currentIndex: 1, onTap: (idx) {
         if (idx == 1) return;
         if (idx == 0) {
           Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => const ProfilePage()),
-          );
+              MaterialPageRoute(builder: (_) => const ProfilePage()));
         } else if (idx == 2) {
           Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => const AlertsPage()),
-          );
+              MaterialPageRoute(builder: (_) => const AlertsPage()));
         }
       }),
     );
   }
 
-  // Auth/logout ---------------------------------------------------------------
+  // ---------------- camera & map ----------------
+  Future<void> _prepareInitialCamera() async {
+    final ok = await geolocator.Geolocator.isLocationServiceEnabled();
+    if (!ok) return;
+
+    var perm = await geolocator.Geolocator.checkPermission();
+    if (perm == geolocator.LocationPermission.denied) {
+      perm = await geolocator.Geolocator.requestPermission();
+    }
+    if (perm == geolocator.LocationPermission.denied ||
+        perm == geolocator.LocationPermission.deniedForever) {
+      return;
+    }
+
+    try {
+      final pos = await geolocator.Geolocator.getCurrentPosition(
+        locationSettings:
+            const geolocator.LocationSettings(accuracy: geolocator.LocationAccuracy.best),
+      );
+      _currLat = pos.latitude;
+      _currLon = pos.longitude;
+
+      _initialCam = mapbox.CameraOptions(
+        center: mapbox.Point(
+            coordinates: mapbox.Position(_currLon!, _currLat!)),
+        zoom: 17.0,
+      );
+      setState(() {});
+    } catch (_) {}
+  }
+
+  Future<void> _onMapCreated(mapbox.MapboxMap controller) async {
+    _map = controller;
+
+    // user puck
+    await _map?.location.updateSettings(
+      mapbox.LocationComponentSettings(enabled: true, pulsingEnabled: true),
+    );
+
+    // focus target
+    if (widget.focusLat != null && widget.focusLon != null) {
+      await _map?.setCamera(mapbox.CameraOptions(
+        center: mapbox.Point(
+            coordinates: mapbox.Position(widget.focusLon!, widget.focusLat!)),
+        zoom: widget.focusZoom ?? 18.0,
+      ));
+      if (widget.focusToast != null) _snack(widget.focusToast!);
+    } else if (_initialCam != null) {
+      await _map?.setCamera(_initialCam!);
+    }
+
+    // follow user (debounced)
+    final perm = await geolocator.Geolocator.checkPermission();
+    if (perm == geolocator.LocationPermission.always ||
+        perm == geolocator.LocationPermission.whileInUse) {
+      final settings = geolocator.LocationSettings(
+        accuracy: geolocator.LocationAccuracy.best,
+        distanceFilter: 3,
+      );
+      _posSub = geolocator.Geolocator.getPositionStream(locationSettings: settings)
+          .listen((pos) {
+        _latestPos = pos;
+        _camDebounce?.cancel();
+        _camDebounce = Timer(const Duration(milliseconds: 450), () {
+          final latest = _latestPos;
+          if (latest == null) return;
+          _performCameraTo(latest);
+        });
+      });
+    }
+
+    // search controller hooks
+    _search.attach(
+      map: _map!,
+      onNeedCurrentLocation: () async {
+        if (_currLat == null || _currLon == null) {
+          try {
+            final p = await geolocator.Geolocator.getCurrentPosition();
+            _currLat = p.latitude;
+            _currLon = p.longitude;
+          } catch (_) {}
+        }
+        return (lat: _currLat, lon: _currLon);
+      },
+    );
+
+    // alerts -> pins
+    await _alerts.attach(map: _map!);
+  }
+
+  void _performCameraTo(geolocator.Position pos) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final elapsed = now - _lastUpdateMs;
+    if (elapsed < _minIntervalMs) {
+      _pending = pos;
+      return;
+    }
+    _lastUpdateMs = now;
+    if (_animating) {
+      _pending = pos;
+      return;
+    }
+
+    _animating = true;
+    final cam = mapbox.CameraOptions(
+      center: mapbox.Point(
+          coordinates: mapbox.Position(pos.longitude, pos.latitude)),
+      zoom: _initialCam?.zoom,
+    );
+    () async {
+      try {
+        await _map?.flyTo(cam, mapbox.MapAnimationOptions(duration: 300));
+      } catch (_) {}
+      await Future.delayed(const Duration(milliseconds: 500));
+      _animating = false;
+      if (_pending != null) {
+        final p = _pending!;
+        _pending = null;
+        Future.delayed(const Duration(milliseconds: 200), () => _performCameraTo(p));
+      }
+    }();
+  }
+
+  // ---------------- search selection ----------------
+  Future<void> _handleSelect(Map<String, dynamic> feature) async {
+    _searchField.text = feature['place_name'] ?? feature['text'] ?? '';
+    FocusScope.of(context).unfocus();
+    await _search.selectSuggestion(feature);
+    setState(() {});
+  }
+
+  // ---------------- alert sheet ----------------
+  void _showAlertSheet(String docId, Map<String, dynamic> meta) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final myVoted = (List<String>.from(meta['resolvedBy'] ?? const []))
+        .contains(uid);
+
+    final ts = meta['reportedDate'] as Timestamp?;
+    final when = ts != null ? ts.toDate() : null;
+    final whenStr = when != null
+        ? '${when.year}-${when.month.toString().padLeft(2, '0')}-${when.day.toString().padLeft(2, '0')}'
+        : 'N/A';
+
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(meta['title']?.toString().isNotEmpty == true
+                ? meta['title']
+                : 'Alert', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            if ((meta['specificLocation'] as String?)?.isNotEmpty == true)
+              Text('Location: ${meta['specificLocation']}'),
+            const SizedBox(height: 6),
+            Text('Date: $whenStr'),
+            const SizedBox(height: 10),
+            if ((meta['description'] as String?)?.isNotEmpty == true)
+              Text(meta['description']),
+            const SizedBox(height: 12),
+            Row(children: [
+              const Icon(Icons.location_on, size: 18),
+              const SizedBox(width: 6),
+              Text('(${(meta['lat'] as double).toStringAsFixed(6)}, '
+                  '${(meta['lon'] as double).toStringAsFixed(6)})'),
+            ]),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    icon: Icon(myVoted ? Icons.undo : Icons.check_circle),
+                    label: Text(myVoted
+                        ? 'Undo my “resolved”'
+                        : 'Resolved'),
+                    onPressed: () async {
+                      Navigator.pop(context);
+                      try {
+                        await _alerts.voteResolved(docId: docId, mark: !myVoted);
+                        _snack(myVoted
+                            ? 'Your vote was removed'
+                            : 'Alert marked as resolved.');
+                      } catch (e) {
+                        _snack('Could not vote: $e');
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.report_problem),
+                    label: const Text('Still occurring'),
+                    onPressed: () async {
+                      Navigator.pop(context);
+                      try {
+                        // Ensure I am not counted as resolved
+                        await _alerts.voteResolved(docId: docId, mark: false);
+                        _snack('Thanks for updating the alert.');
+                      } catch (e) {
+                        _snack('Could not update: $e');
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------- misc ----------------
   Future<void> _logout() async {
-    final confirm = await showDialog<bool>(
+    final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Log out'),
         content: const Text('Are you sure you want to log out?'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Log out')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Log out')),
         ],
       ),
     );
-    if (confirm != true) return;
+    if (ok != true) return;
 
     await FirebaseAuthService.signOut();
     final prefs = await SharedPreferences.getInstance();
@@ -225,248 +448,7 @@ class _MapScreenState extends State<MapScreen> {
     Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
   }
 
-  // Map setup -----------------------------------------------------------------
-  Future<void> _prepareInitialCamera() async {
-    final serviceEnabled = await geolocator.Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) return;
-
-    var permission = await geolocator.Geolocator.checkPermission();
-    if (permission == geolocator.LocationPermission.denied) {
-      permission = await geolocator.Geolocator.requestPermission();
-    }
-    if (permission == geolocator.LocationPermission.denied ||
-        permission == geolocator.LocationPermission.deniedForever) {
-      return;
-    }
-
-    try {
-      final pos = await geolocator.Geolocator.getCurrentPosition(
-        locationSettings: const geolocator.LocationSettings(accuracy: geolocator.LocationAccuracy.best),
-      );
-      _currentLat = pos.latitude;
-      _currentLon = pos.longitude;
-
-      _initialCameraOptions = mapbox.CameraOptions(
-        center: mapbox.Point(coordinates: mapbox.Position(pos.longitude, pos.latitude)),
-        zoom: 17.0,
-      );
-      setState(() {});
-    } catch (_) {}
-  }
-
-  Future<geolocator.Position?> _getCurrentPosition() async {
-    try {
-      final pos = await geolocator.Geolocator.getCurrentPosition(
-        locationSettings: const geolocator.LocationSettings(accuracy: geolocator.LocationAccuracy.best),
-      );
-      _currentLat = pos.latitude;
-      _currentLon = pos.longitude;
-      return pos;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  String? _loadTokenFromEnv() => dotenv.env['MAPBOX_ACCESS_TOKEN'];
-
-  Future<void> _onMapCreated(mapbox.MapboxMap controller) async {
-    mapboxMapController = controller;
-
-    // style + theme
-    _updateMapStyle();
-    ThemeController.instance.mode.addListener(_updateMapStyle);
-
-    // puck
-    await mapboxMapController?.location.updateSettings(
-      mapbox.LocationComponentSettings(enabled: true, pulsingEnabled: true),
-    );
-
-    // focus (from Alerts) or initial camera
-    if (widget.focusLat != null && widget.focusLon != null) {
-      await mapboxMapController?.setCamera(
-        mapbox.CameraOptions(
-          center: mapbox.Point(coordinates: mapbox.Position(widget.focusLon!, widget.focusLat!)),
-          zoom: widget.focusZoom ?? 18.0,
-        ),
-      );
-      if (widget.focusToast != null) _showMessage(widget.focusToast!);
-    } else if (_initialCameraOptions != null) {
-      await mapboxMapController?.setCamera(_initialCameraOptions!);
-    }
-
-    // follow user (debounced)
-    try {
-      final permission = await geolocator.Geolocator.checkPermission();
-      if (permission == geolocator.LocationPermission.always ||
-          permission == geolocator.LocationPermission.whileInUse) {
-        final settings = const geolocator.LocationSettings(
-          accuracy: geolocator.LocationAccuracy.best,
-          distanceFilter: 3,
-        );
-        _positionStreamSub = geolocator.Geolocator.getPositionStream(locationSettings: settings)
-            .listen((pos) {
-          _latestPosition = pos;
-          _cameraDebounceTimer?.cancel();
-          _cameraDebounceTimer = Timer(const Duration(milliseconds: 450), () {
-            final latest = _latestPosition;
-            if (latest == null) return;
-            _performCameraTo(latest);
-          });
-        });
-      }
-    } catch (_) {}
-
-    // controllers
-    _alerts = AlertsController(
-      map: mapboxMapController!,
-      onTapDetails: _showAlertDetails,
-      showMessage: _showMessage,
-    );
-    await _alerts!.init();
-
-    _search = PlacesSearchController(
-      map: mapboxMapController!,
-      loadToken: _loadTokenFromEnv,
-      getCurrentPosition: _getCurrentPosition,
-      showMessage: _showMessage,
-      onRouteChanged: () => setState(() {}),
-    );
-    await _search!.loadLocalDataset();
-  }
-
-  void _performCameraTo(geolocator.Position pos) {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final elapsed = now - _lastCameraUpdateMs;
-    if (elapsed < _minCameraIntervalMs) {
-      _pendingPosition = pos;
-      return;
-    }
-
-    _lastCameraUpdateMs = now;
-    if (_isAnimating) {
-      _pendingPosition = pos;
-      return;
-    }
-
-    _isAnimating = true;
-    final cam = mapbox.CameraOptions(
-      center: mapbox.Point(coordinates: mapbox.Position(pos.longitude, pos.latitude)),
-      zoom: _initialCameraOptions?.zoom,
-    );
-    () async {
-      try {
-        await mapboxMapController?.flyTo(
-          cam,
-          mapbox.MapAnimationOptions(duration: 300, startDelay: 0),
-        );
-      } catch (_) {}
-      await Future.delayed(const Duration(milliseconds: 500));
-      _isAnimating = false;
-      if (_pendingPosition != null) {
-        final p = _pendingPosition!;
-        _pendingPosition = null;
-        Future.delayed(const Duration(milliseconds: 200), () => _performCameraTo(p));
-      }
-    }();
-  }
-
-  // Details bottom sheet with "Is this still an issue?" -----------------------
-  void _showAlertDetails(String docId, Map<String, dynamic> meta) {
-    Timestamp? ts = meta['reportedDate'] as Timestamp?;
-    DateTime? when;
-    if (ts != null) when = ts.toDate();
-    final whenStr = when != null
-        ? '${when.year}-${when.month.toString().padLeft(2, '0')}-${when.day.toString().padLeft(2, '0')}'
-        : 'N/A';
-
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (_) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                (meta['title'] as String?)?.isNotEmpty == true ? meta['title'] : 'Alert',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              if ((meta['specificLocation'] as String?)?.isNotEmpty == true)
-                Text('Location: ${meta['specificLocation']}'),
-              const SizedBox(height: 6),
-              Text('Date: $whenStr'),
-              const SizedBox(height: 12),
-              if ((meta['description'] as String?)?.isNotEmpty == true)
-                Text(meta['description']),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  const Icon(Icons.location_on, size: 18),
-                  const SizedBox(width: 6),
-                  Text('(${(meta['lat'] as double).toStringAsFixed(6)}, ${(meta['lon'] as double).toStringAsFixed(6)})'),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Divider(),
-              const SizedBox(height: 8),
-              Text('Is this issue still occurring?', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.check_circle_outline),
-                      label: const Text('Yes'),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton.icon(
-                      icon: const Icon(Icons.done_all),
-                      label: const Text('No, resolved'),
-                      onPressed: () async {
-                        final ok = await showDialog<bool>(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            title: const Text('Resolve alert'),
-                            content: const Text(
-                                'Mark this issue as resolved and remove it for everyone?'),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Resolve')),
-                            ],
-                          ),
-                        );
-                        if (ok == true) {
-                          await _alerts?.deleteAlert(docId);
-                          if (mounted) Navigator.pop(context);
-                          _showMessage('Alert removed');
-                        }
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _showMessage(String msg) {
+  void _snack(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }

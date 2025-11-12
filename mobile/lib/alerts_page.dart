@@ -77,6 +77,10 @@ class _AlertsPageState extends State<AlertsPage> {
         'reporterUid': uid,
         'reporterEmail': email,
         'locationCoords': GeoPoint(_pickedLat!, _pickedLon!),
+        'resolvedBy': <String>[],
+        'hiddenFor': <String, bool>{},
+        'resolvedCount': 0,
+        'isClosed': false,
       };
 
       await FirebaseFirestore.instance
