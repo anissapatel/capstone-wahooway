@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
+import 'package:google_polyline_algorithm/google_polyline_algorithm.dart';
+import 'accessible_points.dart';
 
 typedef CurrentLocationGetter = Future<({double? lat, double? lon})> Function();
 
@@ -26,6 +28,7 @@ class AppSearchController {
   late CurrentLocationGetter _onNeedCurrentLocation;
 
   final VoidCallback _onRouteChanged;
+  bool _accessiblePointsLoaded = false;
 
   // Route style ids
   static const _srcId = 'route_source';
@@ -37,9 +40,22 @@ class AppSearchController {
   }) {
     _map = map;
     _onNeedCurrentLocation = onNeedCurrentLocation;
+    // Load accessible points asynchronously
+    _loadAccessiblePoints();
+  }
+
+  Future<void> _loadAccessiblePoints() async {
+    if (_accessiblePointsLoaded) return;
+    try {
+      await AccessiblePoints.loadPoints();
+      _accessiblePointsLoaded = true;
+    } catch (e) {
+      print('Warning: Failed to load accessible points: $e');
+    }
   }
 
   String? _mapboxToken() => dotenv.env['MAPBOX_ACCESS_TOKEN'];
+  String? _orsApiKey() => dotenv.env['ORS_API_KEY'];
 
   Future<void> searchPlaces(String query) async {
     suggestions.clear();
@@ -52,106 +68,286 @@ class AppSearchController {
       return;
     }
 
-    final token = _mapboxToken();
-    if (token == null) {
-      // Still update UI to clear any old list.
-      _onRouteChanged();
-      return;
+    // Ensure accessible points are loaded
+    if (!_accessiblePointsLoaded) {
+      await _loadAccessiblePoints();
     }
 
-    final url = Uri.parse(
-      'https://api.mapbox.com/geocoding/v5/mapbox.places/${Uri.encodeComponent(q)}.json'
-      '?access_token=$token&autocomplete=true&limit=7',
-    );
+    // Search local accessible points first (these are prioritized)
+    final localResults = AccessiblePoints.searchAsMapboxFeatures(q);
+    
+    // Also search Mapbox for general places
+    final token = _mapboxToken();
+    final mapboxResults = <Map<String, dynamic>>[];
+    
+    if (token != null) {
+      final url = Uri.parse(
+        'https://api.mapbox.com/geocoding/v5/mapbox.places/${Uri.encodeComponent(q)}.json'
+        '?access_token=$token&autocomplete=true&limit=7',
+      );
 
-    try {
-      final resp = await http.get(url);
-      if (resp.statusCode == 200) {
-        final data = json.decode(resp.body) as Map<String, dynamic>;
-        final feats = (data['features'] as List<dynamic>? ?? [])
-            .cast<Map<String, dynamic>>();
-        suggestions.addAll(feats);
+      try {
+        final resp = await http.get(url);
+        if (resp.statusCode == 200) {
+          final data = json.decode(resp.body) as Map<String, dynamic>;
+          final feats = (data['features'] as List<dynamic>? ?? [])
+              .cast<Map<String, dynamic>>();
+          mapboxResults.addAll(feats);
+        }
+      } catch (_) {
+        // ignore network errors
       }
-    } catch (_) {
-      // ignore network errors; suggestions stays empty
+    }
+
+    // Combine results: local accessible points first, then Mapbox results
+    // Limit total results to 5
+    suggestions.addAll(localResults);
+    
+    // Add Mapbox results, but avoid duplicates (by name)
+    final localNames = localResults
+        .map((r) => (r['place_name'] ?? r['text'] ?? r['properties']?['name'] ?? '').toString().toLowerCase())
+        .toSet();
+    
+    for (final result in mapboxResults) {
+      final name = (result['place_name'] ?? result['text'] ?? '').toString().toLowerCase();
+      if (name.isNotEmpty && !localNames.contains(name) && suggestions.length < 5) {
+        suggestions.add(result);
+      }
+    }
+    
+    // Ensure we only return maximum 5 results
+    if (suggestions.length > 5) {
+      suggestions.removeRange(5, suggestions.length);
     }
 
     _onRouteChanged();
   }
 
   Future<void> selectSuggestion(Map<String, dynamic> feature) async {
-    // Set search field text handled by caller; here we compute route and draw it
+    // Extract destination coordinates
     final center = (feature['center'] as List<dynamic>?)?.cast<num>();
     if (center == null || center.length < 2) return;
+
     final destLon = center[0].toDouble();
     final destLat = center[1].toDouble();
 
+    // Get current location
     final loc = await _onNeedCurrentLocation();
     final curLat = loc.lat;
     final curLon = loc.lon;
+
     if (curLat == null || curLon == null) {
-      // No current location; do nothing
+      print("⚠️ No current location available.");
       return;
     }
 
-    final token = _mapboxToken();
-    if (token == null) return;
+    // Get ORS API key
+    final orsApiKey = _orsApiKey();
+    if (orsApiKey == null || orsApiKey.isEmpty) {
+      print("❌ No OpenRouteService API key found. Please add ORS_API_KEY to .env");
+      return;
+    }
+    
+    print("🔑 Using ORS API Key: ${orsApiKey.substring(0, orsApiKey.length > 10 ? 10 : orsApiKey.length)}...");
 
-    final coordsStr = '$curLon,$curLat;$destLon,$destLat';
-    final url = Uri.parse(
-      'https://api.mapbox.com/directions/v5/mapbox/walking/$coordsStr'
-      '?geometries=geojson&steps=true&access_token=$token',
+    // Calculate route using OpenRouteService wheelchair profile
+    final routeResult = await _calculateRouteWithOpenRouteService(
+      curLon, curLat, destLon, destLat, orsApiKey,
     );
 
-    List<List<double>>? newRoute;
-    List<Map<String, dynamic>>? steps;
+    if (routeResult.$1 == null) {
+      print("❌ Failed to calculate route with OpenRouteService.");
+      return;
+    }
+
+    // Update state and draw route
+    routeCoords = routeResult.$1;
+    routeSteps = routeResult.$2;
+
+    await _drawRouteOnMap(routeResult.$1);
+
+    _onRouteChanged();
+  }
+
+  /// Calculate route using OpenRouteService wheelchair profile
+  /// Returns route coordinates and steps
+  Future<(List<List<double>>?, List<Map<String, dynamic>>?)> _calculateRouteWithOpenRouteService(
+    double startLon, double startLat, double destLon, double destLat, String apiKey,
+  ) async {
+    final url = Uri.parse('https://api.openrouteservice.org/v2/directions/wheelchair');
+
+    final requestBody = {
+      'coordinates': [
+        [startLon, startLat],
+        [destLon, destLat]
+      ],
+      'format': 'geojson',
+      'instructions': true,
+      'geometry': true,
+    };
+
+    print('🔄 Calling OpenRouteService wheelchair routing...');
+    print('📍 Start: ($startLat, $startLon)');
+    print('📍 End: ($destLat, $destLon)');
 
     try {
-      final resp = await http.get(url);
+      // OpenRouteService uses Authorization header with API key
+      // Try with Bearer prefix first, fallback to direct key if needed
+      final resp = await http.post(
+        url,
+        headers: {
+          'Authorization': apiKey.startsWith('Bearer ') ? apiKey : 'Bearer $apiKey',
+          'Content-Type': 'application/json',
+          'Accept': 'application/json, application/geo+json',
+        },
+        body: json.encode(requestBody),
+      );
+
+      print('📡 ORS Response Status: ${resp.statusCode}');
+
       if (resp.statusCode == 200) {
         final data = json.decode(resp.body) as Map<String, dynamic>;
-        final routes = (data['routes'] as List<dynamic>? ?? []);
-        if (routes.isNotEmpty) {
-          final route = routes.first as Map<String, dynamic>;
-          final geometry = route['geometry'] as Map<String, dynamic>?;
-          final coordsList =
-              (geometry?['coordinates'] as List<dynamic>? ?? [])
-                  .cast<List<dynamic>>();
+        print('📦 ORS Response keys: ${data.keys.toList()}');
+        
+        // ORS with format: 'geojson' returns a GeoJSON FeatureCollection
+        // The structure is: { "type": "FeatureCollection", "features": [...] }
+        Map<String, dynamic>? route;
+        
+        // Check for FeatureCollection format
+        if (data['type'] == 'FeatureCollection') {
+          final features = data['features'] as List<dynamic>?;
+          if (features != null && features.isNotEmpty) {
+            route = features.first as Map<String, dynamic>;
+            print('✅ Found route in FeatureCollection (${features.length} features)');
+          }
+        } 
+        // Check for direct Feature format
+        else if (data['type'] == 'Feature') {
+          route = data;
+          print('✅ Found route as direct Feature');
+        }
+        // Fallback: check for routes array (standard format without geojson)
+        else {
+          final routes = data['routes'] as List<dynamic>?;
+          if (routes != null && routes.isNotEmpty) {
+            route = routes.first as Map<String, dynamic>;
+            print('✅ Found route in routes array');
+          }
+        }
+        
+        if (route == null) {
+          print('❌ No route found in response. Response structure: ${data.keys.toList()}');
+          print('📄 Full response (first 500 chars): ${resp.body.substring(0, resp.body.length > 500 ? 500 : resp.body.length)}');
+          return (null, null);
+        }
+        
+        // Extract geometry - ORS can return it as either a String (polyline) or Map (GeoJSON)
+        final geometryValue = route['geometry'];
+        print('🔍 Geometry type: ${geometryValue.runtimeType}');
+        print('🔍 Route keys: ${route.keys.toList()}');
+        
+        List<List<double>>? routeCoords;
+        
+        if (geometryValue is Map<String, dynamic>) {
+          // GeoJSON format
+          final geometry = geometryValue;
+          print('✅ Found geometry as GeoJSON: ${geometry['type']}');
+          
+          // Extract coordinates from GeoJSON LineString
+          final coordsList = (geometry['coordinates'] as List<dynamic>? ?? [])
+              .cast<List<dynamic>>();
 
           if (coordsList.isNotEmpty) {
-            newRoute = coordsList
+            // ORS returns coordinates as [lon, lat]
+            routeCoords = coordsList
                 .map((c) => [(c[0] as num).toDouble(), (c[1] as num).toDouble()])
                 .toList();
+            print('✅ Extracted ${routeCoords.length} coordinate points from GeoJSON');
+          } else {
+            print('⚠️ No coordinates found in GeoJSON geometry');
+          }
+        } else if (geometryValue is String) {
+          // Encoded polyline format - decode it
+          print('✅ Geometry is encoded polyline (String), decoding...');
+          print('📍 Polyline length: ${geometryValue.length} characters');
+          
+          try {
+            // Decode polyline string to list of [lat, lon] pairs
+            // decodePolyline returns List<List<num>> where each pair is [latitude, longitude]
+            final decodedPolyline = decodePolyline(geometryValue);
+            
+            if (decodedPolyline.isNotEmpty) {
+              // Convert from [lat, lon] to [lon, lat] format for consistency
+              routeCoords = decodedPolyline
+                  .map((point) => [
+                        (point[1] as num).toDouble(), // longitude
+                        (point[0] as num).toDouble()  // latitude
+                      ])
+                  .toList();
+              print('✅ Decoded ${routeCoords.length} coordinate points from polyline');
+            } else {
+              print('⚠️ Decoded polyline is empty');
+            }
+          } catch (e) {
+            print('❌ Error decoding polyline: $e');
+            return (null, null);
+          }
+        } else {
+          print('❌ Geometry is neither String nor Map. Type: ${geometryValue.runtimeType}');
+          return (null, null);
+        }
 
-            // parse steps
-            final legs = (route['legs'] as List<dynamic>? ?? []);
-            final s = <Map<String, dynamic>>[];
-            for (final l in legs) {
-              final leg = l as Map<String, dynamic>;
-              final rawSteps = (leg['steps'] as List<dynamic>? ?? []);
-              for (final rs in rawSteps) {
-                final step = rs as Map<String, dynamic>;
-                final instr = (step['maneuver'] as Map<String, dynamic>?)?['instruction'] as String?;
-                final dist = (step['distance'] as num?)?.toDouble() ?? 0.0;
-                if (instr != null) {
-                  s.add({'instruction': instr, 'distance': dist});
+        // Parse instructions/steps from properties
+        final properties = route['properties'] as Map<String, dynamic>?;
+        final steps = <Map<String, dynamic>>[];
+        
+        if (properties != null) {
+          print('📋 Properties keys: ${properties.keys.toList()}');
+          
+          // Try to get segments from properties
+          final segments = properties['segments'] as List<dynamic>?;
+          if (segments != null && segments.isNotEmpty) {
+            for (final segmentData in segments) {
+              final segment = segmentData as Map<String, dynamic>;
+              final segmentSteps = (segment['steps'] as List<dynamic>? ?? []);
+              
+              for (final stepData in segmentSteps) {
+                final step = stepData as Map<String, dynamic>;
+                final instruction = step['instruction'] as String?;
+                final distance = (step['distance'] as num?)?.toDouble() ?? 0.0;
+                
+                if (instruction != null && instruction.isNotEmpty) {
+                  steps.add({
+                    'instruction': instruction,
+                    'distance': distance,
+                  });
                 }
               }
             }
-            steps = s;
+            print('✅ Extracted ${steps.length} navigation steps');
+          } else {
+            print('⚠️ No segments found in properties');
           }
+        } else {
+          print('⚠️ No properties found in route');
         }
+
+        if (routeCoords != null && routeCoords.isNotEmpty) {
+          print('✅ Successfully parsed route with ${routeCoords.length} points');
+          return (routeCoords, steps.isNotEmpty ? steps : null);
+        } else {
+          print('❌ Route coordinates are empty');
+          return (null, null);
+        }
+      } else {
+        print('❌ OpenRouteService API error: ${resp.statusCode}');
+        print('📄 Error response body: ${resp.body}');
       }
-    } catch (_) {
-      // ignore, leave newRoute null
+    } catch (e, stackTrace) {
+      print('❌ Exception calculating route with OpenRouteService: $e');
+      print('📍 Stack trace: $stackTrace');
     }
-
-    // Update state
-    routeCoords = newRoute;
-    routeSteps = steps;
-    await _drawRouteOnMap(newRoute);
-
-    _onRouteChanged();
+    return (null, null);
   }
 
   Future<void> _drawRouteOnMap(List<List<double>>? coords) async {
