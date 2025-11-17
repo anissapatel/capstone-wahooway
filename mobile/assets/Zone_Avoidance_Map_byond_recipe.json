@@ -1,0 +1,7 @@
+{
+  "name": "Zone_Avoidance_Map",
+  "dataSource": {
+    "type": "polygon",
+    "id": "Zone_Avoidance_Map"
+  }
+}
