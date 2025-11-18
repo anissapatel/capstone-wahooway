@@ -340,7 +340,7 @@
     {
       "type": "Feature",
       "properties": {
-        "name": "Rice Hall & Olsson Hall Entrance"
+        "name": "Rice Hall & Olsson Hall Back Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -1297,7 +1297,7 @@
     {
       "type": "Feature",
       "properties": {
-        "name": "Mech Engineering Entrance"
+        "name": "Mechanical Engineering Entrance"
       },
       "geometry": {
         "coordinates": [
@@ -1311,7 +1311,7 @@
     {
       "type": "Feature",
       "properties": {
-        "building": "Chemical Engineering",
+        "building": "Chemical Engineering Building",
         "major": "Chemical Engineering"
       },
       "geometry": {
