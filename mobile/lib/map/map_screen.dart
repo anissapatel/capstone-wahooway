@@ -283,6 +283,7 @@ class _MapScreenState extends State<MapScreen> {
     // search controller hooks
     _search.attach(
       map: _map!,
+      alertsController: _alerts,
       onNeedCurrentLocation: () async {
         if (_currLat == null || _currLon == null) {
           try {

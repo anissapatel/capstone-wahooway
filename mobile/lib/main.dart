@@ -26,6 +26,7 @@ Future<void> main() async {
   }
 
   final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool('loggedIn', false);
   final loggedIn = prefs.getBool('loggedIn') ?? false;
 
   runApp(

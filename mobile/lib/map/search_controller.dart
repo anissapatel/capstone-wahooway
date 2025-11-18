@@ -5,12 +5,14 @@
 // - Provides: suggestions, routeCoords, routeSteps, searchPlaces(), attach(), selectSuggestion().
 
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'package:google_polyline_algorithm/google_polyline_algorithm.dart';
 import 'accessible_points.dart';
+import 'alerts_controller.dart';
 
 typedef CurrentLocationGetter = Future<({double? lat, double? lon})> Function();
 
@@ -26,6 +28,7 @@ class AppSearchController {
   // ---- internals ----
   late mapbox.MapboxMap _map;
   late CurrentLocationGetter _onNeedCurrentLocation;
+  AlertsController? _alertsController;
 
   final VoidCallback _onRouteChanged;
   bool _accessiblePointsLoaded = false;
@@ -37,9 +40,11 @@ class AppSearchController {
   void attach({
     required mapbox.MapboxMap map,
     required CurrentLocationGetter onNeedCurrentLocation,
+    AlertsController? alertsController,
   }) {
     _map = map;
     _onNeedCurrentLocation = onNeedCurrentLocation;
+    _alertsController = alertsController;
     // Load accessible points asynchronously
     _loadAccessiblePoints();
   }
@@ -151,7 +156,7 @@ class AppSearchController {
     print("🔑 Using ORS API Key: ${orsApiKey.substring(0, orsApiKey.length > 10 ? 10 : orsApiKey.length)}...");
 
     // Calculate route using OpenRouteService wheelchair profile
-    final routeResult = await _calculateRouteWithOpenRouteService(
+    var routeResult = await _calculateRouteWithOpenRouteService(
       curLon, curLat, destLon, destLat, orsApiKey,
     );
 
@@ -160,11 +165,112 @@ class AppSearchController {
       return;
     }
 
-    // Update state and draw route
-    routeCoords = routeResult.$1;
-    routeSteps = routeResult.$2;
+    List<List<double>>? finalRoute = routeResult.$1;
+    List<Map<String, dynamic>>? finalSteps = routeResult.$2;
 
-    await _drawRouteOnMap(routeResult.$1);
+    // Check if route passes near any non-elevator alerts and reroute using avoid_polygons
+    if (finalRoute != null && _alertsController != null) {
+      final nonElevatorAlerts = _alertsController!.getNonElevatorAlerts();
+      
+      if (nonElevatorAlerts.isNotEmpty) {
+        print('🔍 Checking route against ${nonElevatorAlerts.length} non-elevator alerts...');
+        
+        // First, filter alerts to those within a buffer of the route (100m buffer)
+        final routeBufferPolygon = _createRouteBufferPolygon(finalRoute, bufferMeters: 100.0);
+        final alertsInRouteArea = <Map<String, dynamic>>[];
+        
+        for (final alert in nonElevatorAlerts) {
+          final alertLat = (alert['lat'] as num?)?.toDouble();
+          final alertLon = (alert['lon'] as num?)?.toDouble();
+          
+          if (alertLat != null && alertLon != null) {
+            // Check if alert is within route buffer area
+            if (_pointInPolygon(alertLon, alertLat, routeBufferPolygon)) {
+              // Then check actual distance to route (10m threshold)
+              final minDist = _minDistanceToRoute(alertLon, alertLat, finalRoute);
+              if (minDist <= 10.0) { // 10 meters threshold - only avoid very close alerts
+                alertsInRouteArea.add(alert);
+                print('⚠️ Alert "${alert['title']}" is ${minDist.toStringAsFixed(1)}m from route');
+              }
+            }
+          }
+        }
+        
+        // If there are alerts near the route, reroute using avoid_polygons
+        if (alertsInRouteArea.isNotEmpty) {
+          print('🔄 Rerouting to avoid ${alertsInRouteArea.length} alert(s) using avoid_polygons...');
+          
+          // Try different buffer radii, starting small and increasing
+          // This helps when a large buffer blocks all routes
+          final bufferRadii = [5.0, 10.0, 15.0]; // Start with 5m, then 10m, then 15m
+          bool rerouteSuccess = false;
+          
+          for (final radius in bufferRadii) {
+            // Create buffer polygons around each alert
+            final avoidPolygons = <List<List<double>>>[];
+            bool startOrEndInsidePolygon = false;
+            
+            for (final alert in alertsInRouteArea) {
+              final alertLat = (alert['lat'] as num?)?.toDouble();
+              final alertLon = (alert['lon'] as num?)?.toDouble();
+              if (alertLat != null && alertLon != null) {
+                final bufferPoly = _createCircularBufferPolygon(
+                  alertLon, alertLat,
+                  radiusMeters: radius,
+                  resolution: 8, // 8 points for a simple circle
+                );
+                if (bufferPoly.length >= 4) { // Need at least 4 points for a valid polygon
+                  avoidPolygons.add(bufferPoly);
+                  
+                  // Check if start or end point is inside this polygon
+                  if (_pointInPolygon(curLon, curLat, bufferPoly) ||
+                      _pointInPolygon(destLon, destLat, bufferPoly)) {
+                    startOrEndInsidePolygon = true;
+                    print('⚠️ Start or end point is inside avoidance polygon, skipping this radius');
+                    break;
+                  }
+                }
+              }
+            }
+            
+            if (startOrEndInsidePolygon) {
+              continue; // Try next radius
+            }
+            
+            if (avoidPolygons.isNotEmpty) {
+              print('📦 Created ${avoidPolygons.length} avoidance polygon(s) with ${radius}m radius');
+              
+              // Reroute with avoid_polygons
+              final rerouteResult = await _calculateRouteWithAvoidPolygons(
+                curLon, curLat, destLon, destLat, avoidPolygons, orsApiKey,
+              );
+              
+              if (rerouteResult.$1 != null) {
+                print('✅ Successfully rerouted to avoid alerts using ${radius}m buffer');
+                finalRoute = rerouteResult.$1;
+                finalSteps = rerouteResult.$2;
+                rerouteSuccess = true;
+                break; // Success, stop trying other radii
+              } else {
+                print('⚠️ Failed to reroute with ${radius}m buffer, trying next radius...');
+              }
+            }
+          }
+          
+          if (!rerouteSuccess) {
+            print('⚠️ Failed to reroute with avoid_polygons after trying all buffer sizes, using original route');
+          }
+        } else {
+          print('✅ Route does not pass near any non-elevator alerts');
+        }
+      }
+    }
+
+    // Update state and draw route
+    routeCoords = finalRoute;
+    routeSteps = finalSteps;
+
+    await _drawRouteOnMap(finalRoute);
 
     _onRouteChanged();
   }
@@ -346,6 +452,411 @@ class AppSearchController {
     } catch (e, stackTrace) {
       print('❌ Exception calculating route with OpenRouteService: $e');
       print('📍 Stack trace: $stackTrace');
+    }
+    return (null, null);
+  }
+
+  /// Calculate minimum distance from a point to any segment of the route (in meters)
+  double _minDistanceToRoute(double lon, double lat, List<List<double>> route) {
+    if (route.isEmpty) return double.infinity;
+    
+    double minDist = double.infinity;
+    
+    // Check distance to each route segment
+    for (int i = 0; i < route.length - 1; i++) {
+      final p1 = route[i];
+      final p2 = route[i + 1];
+      
+      // Distance to segment using Haversine formula
+      final dist = _pointToSegmentDistance(lon, lat, p1[0], p1[1], p2[0], p2[1]);
+      if (dist < minDist) {
+        minDist = dist;
+      }
+    }
+    
+    return minDist;
+  }
+
+  /// Calculate distance from point to line segment (in meters using Haversine)
+  double _pointToSegmentDistance(double px, double py, double x1, double y1, double x2, double y2) {
+    // Convert to meters for distance calculation
+    // First, calculate the perpendicular distance in degrees
+    final dx = x2 - x1;
+    final dy = y2 - y1;
+    
+    if (dx == 0 && dy == 0) {
+      // Segment is a point, just return distance to that point
+      return _haversineDistance(px, py, x1, y1);
+    }
+    
+    // Calculate t - the parameter for the closest point on the segment
+    final t = ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy);
+    
+    // Clamp t to [0, 1] to ensure point is on the segment
+    final clampedT = t.clamp(0.0, 1.0);
+    
+    // Find the closest point on the segment
+    final closestLon = x1 + clampedT * dx;
+    final closestLat = y1 + clampedT * dy;
+    
+    // Return distance using Haversine formula
+    return _haversineDistance(px, py, closestLon, closestLat);
+  }
+
+  /// Haversine distance formula (in meters)
+  double _haversineDistance(double lon1, double lat1, double lon2, double lat2) {
+    const R = 6371000; // Earth radius in meters
+    final dLat = (lat2 - lat1) * math.pi / 180;
+    final dLon = (lon2 - lon1) * math.pi / 180;
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1 * math.pi / 180) *
+            math.cos(lat2 * math.pi / 180) *
+            math.sin(dLon / 2) *
+            math.sin(dLon / 2);
+    final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    return R * c;
+  }
+
+  /// Calculate waypoints that route around alerts
+  List<(double lon, double lat)> _calculateWaypointsAroundAlerts(
+    double startLon, double startLat,
+    double destLon, double destLat,
+    List<List<double>> route,
+    List<Map<String, dynamic>> alerts,
+  ) {
+    final waypoints = <(double lon, double lat)>[];
+    waypoints.add((startLon, startLat));
+    
+    // For each alert, add waypoints that route around it
+    // Sort alerts by distance from start
+    final sortedAlerts = List<Map<String, dynamic>>.from(alerts);
+    sortedAlerts.sort((a, b) {
+      final aLat = (a['lat'] as num?)?.toDouble() ?? 0.0;
+      final aLon = (a['lon'] as num?)?.toDouble() ?? 0.0;
+      final bLat = (b['lat'] as num?)?.toDouble() ?? 0.0;
+      final bLon = (b['lon'] as num?)?.toDouble() ?? 0.0;
+      
+      final distA = _haversineDistance(startLon, startLat, aLon, aLat);
+      final distB = _haversineDistance(startLon, startLat, bLon, bLat);
+      return distA.compareTo(distB);
+    });
+    
+    // Add waypoints around each alert (offset by 50 meters perpendicular to route)
+    for (final alert in sortedAlerts) {
+      final alertLat = (alert['lat'] as num?)?.toDouble();
+      final alertLon = (alert['lon'] as num?)?.toDouble();
+      if (alertLat == null || alertLon == null) continue;
+      
+      // Calculate bearing from alert to destination
+      final bearing = _bearing(alertLon, alertLat, destLon, destLat);
+      
+      // Offset 50 meters perpendicular to route (try both sides)
+      final offsetMeters = 50.0;
+      final offsetDegrees = offsetMeters / 111000.0; // approximate degrees
+      
+      // Try both sides of the alert
+      final perpBearing1 = bearing + math.pi / 2;
+      final perpBearing2 = bearing - math.pi / 2;
+      
+      // Calculate offset points
+      final offset1Lat = alertLat + offsetDegrees * math.cos(perpBearing1);
+      final offset1Lon = alertLon + offsetDegrees * math.sin(perpBearing1) / math.cos(alertLat * math.pi / 180);
+      
+      final offset2Lat = alertLat + offsetDegrees * math.cos(perpBearing2);
+      final offset2Lon = alertLon + offsetDegrees * math.sin(perpBearing2) / math.cos(alertLat * math.pi / 180);
+      
+      // Choose the side closer to destination
+      final dist1 = _haversineDistance(offset1Lon, offset1Lat, destLon, destLat);
+      final dist2 = _haversineDistance(offset2Lon, offset2Lat, destLon, destLat);
+      
+      if (dist1 < dist2) {
+        waypoints.add((offset1Lon, offset1Lat));
+      } else {
+        waypoints.add((offset2Lon, offset2Lat));
+      }
+    }
+    
+    waypoints.add((destLon, destLat));
+    return waypoints;
+  }
+
+  /// Calculate bearing from point 1 to point 2 (in radians)
+  double _bearing(double lon1, double lat1, double lon2, double lat2) {
+    final dLon = (lon2 - lon1) * math.pi / 180;
+    final lat1Rad = lat1 * math.pi / 180;
+    final lat2Rad = lat2 * math.pi / 180;
+    
+    final y = math.sin(dLon) * math.cos(lat2Rad);
+    final x = math.cos(lat1Rad) * math.sin(lat2Rad) - math.sin(lat1Rad) * math.cos(lat2Rad) * math.cos(dLon);
+    
+    return math.atan2(y, x);
+  }
+
+  /// Create a circular buffer polygon around a point (simple approximation)
+  /// Returns polygon coordinates as [[lon, lat], ...]
+  /// Polygon is wound counter-clockwise (exterior ring, following right-hand rule)
+  List<List<double>> _createCircularBufferPolygon(
+    double lon, double lat,
+    {required double radiusMeters, int resolution = 8}
+  ) {
+    // Convert radius from meters to degrees (approximate)
+    // 1 degree latitude ≈ 111km
+    final radiusDegrees = radiusMeters / 111000.0;
+    
+    final polygon = <List<double>>[];
+    
+    // Create a circle using the specified resolution
+    // Wound counter-clockwise (exterior ring should be counter-clockwise per right-hand rule)
+    for (int i = 0; i < resolution; i++) {
+      // Counter-clockwise: angle increases from 0 to 2π
+      final angle = 2 * math.pi * i / resolution;
+      // Adjust longitude by cosine of latitude for accurate distance
+      final offsetLon = radiusDegrees * math.cos(angle) / math.cos(lat * math.pi / 180);
+      final offsetLat = radiusDegrees * math.sin(angle);
+      
+      polygon.add([lon + offsetLon, lat + offsetLat]);
+    }
+    
+    // Close the polygon by adding the first point again (required for GeoJSON)
+    if (polygon.isNotEmpty) {
+      polygon.add([polygon.first[0], polygon.first[1]]);
+    }
+    
+    // Validate polygon has at least 4 points (3 + closing point)
+    if (polygon.length < 4) {
+      print('⚠️ Warning: Buffer polygon has only ${polygon.length} points, minimum is 4');
+    }
+    
+    return polygon;
+  }
+
+  /// Create a buffer polygon around the route
+  /// Returns polygon coordinates as [[lon, lat], ...]
+  List<List<double>> _createRouteBufferPolygon(
+    List<List<double>> route,
+    {required double bufferMeters}
+  ) {
+    if (route.isEmpty) return [];
+    
+    // Simple approach: create a bounding box around the route with buffer
+    double minLon = double.infinity;
+    double maxLon = -double.infinity;
+    double minLat = double.infinity;
+    double maxLat = -double.infinity;
+    
+    for (final coord in route) {
+      minLon = math.min(minLon, coord[0]);
+      maxLon = math.max(maxLon, coord[0]);
+      minLat = math.min(minLat, coord[1]);
+      maxLat = math.max(maxLat, coord[1]);
+    }
+    
+    // Add buffer (convert meters to degrees)
+    final bufferDegrees = bufferMeters / 111000.0;
+    final avgLat = (minLat + maxLat) / 2;
+    
+    minLon -= bufferDegrees / math.cos(avgLat * math.pi / 180);
+    maxLon += bufferDegrees / math.cos(avgLat * math.pi / 180);
+    minLat -= bufferDegrees;
+    maxLat += bufferDegrees;
+    
+    // Return as rectangle polygon
+    return [
+      [minLon, minLat],
+      [maxLon, minLat],
+      [maxLon, maxLat],
+      [minLon, maxLat],
+      [minLon, minLat], // Close polygon
+    ];
+  }
+
+  /// Check if a point is inside a polygon (using ray casting algorithm)
+  bool _pointInPolygon(double lon, double lat, List<List<double>> polygon) {
+    if (polygon.length < 3) return false;
+    
+    bool inside = false;
+    for (int i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      final xi = polygon[i][0];
+      final yi = polygon[i][1];
+      final xj = polygon[j][0];
+      final yj = polygon[j][1];
+      
+      final intersect = ((yi > lat) != (yj > lat)) &&
+          (lon < (xj - xi) * (lat - yi) / (yj - yi) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  /// Calculate route with avoid_polygons using OpenRouteService
+  Future<(List<List<double>>?, List<Map<String, dynamic>>?)> _calculateRouteWithAvoidPolygons(
+    double startLon, double startLat,
+    double destLon, double destLat,
+    List<List<List<double>>> avoidPolygons,
+    String apiKey,
+  ) async {
+    final url = Uri.parse('https://api.openrouteservice.org/v2/directions/wheelchair');
+    
+    // Validate and fix polygons first
+    final validPolygons = <List<List<double>>>[];
+    for (int i = 0; i < avoidPolygons.length; i++) {
+      final poly = List<List<double>>.from(avoidPolygons[i]); // Copy to avoid modifying original
+      
+      if (poly.length < 4) {
+        print('⚠️ Warning: Polygon $i has only ${poly.length} points, skipping');
+        continue;
+      }
+      
+      // Check if polygon is closed (first and last points should match)
+      final first = poly.first;
+      final last = poly.last;
+      if ((first[0] - last[0]).abs() > 0.0001 || (first[1] - last[1]).abs() > 0.0001) {
+        print('⚠️ Warning: Polygon $i is not closed, closing it...');
+        poly.add([first[0], first[1]]);
+      }
+      
+      validPolygons.add(poly);
+    }
+    
+    if (validPolygons.isEmpty) {
+      print('⚠️ No valid polygons to avoid');
+      return (null, null);
+    }
+    
+    // Use validated polygons
+    final finalPolygons = validPolygons;
+    
+    // Convert polygons to GeoJSON MultiPolygon format
+    // MultiPolygon format: [[[[lon, lat], ...]]] where outer array is polygons, inner array is rings
+    // Each polygon has at least one ring (exterior ring), and optionally interior rings (holes)
+    final avoidPolygonsGeoJson = {
+      'type': 'MultiPolygon',
+      'coordinates': finalPolygons.map((poly) => [poly]).toList(), // Wrap each polygon in array (for rings)
+    };
+    
+    print('🔍 MultiPolygon structure: ${finalPolygons.length} polygons');
+    if (finalPolygons.isNotEmpty) {
+      print('🔍 First polygon has ${finalPolygons.first.length} points');
+      print('🔍 First point: ${finalPolygons.first.first}');
+      print('🔍 Last point: ${finalPolygons.first.last}');
+    }
+    
+    final requestBody = {
+      'coordinates': [[startLon, startLat], [destLon, destLat]],
+      'format': 'geojson',
+      'instructions': true,
+      'geometry': true,
+      'options': {
+        'avoid_polygons': avoidPolygonsGeoJson,
+      },
+    };
+
+    try {
+      print('📤 Requesting route with avoid_polygons...');
+      print('📦 Avoid polygons count: ${finalPolygons.length}');
+      print('📍 Start: [$startLon, $startLat], End: [$destLon, $destLat]');
+      
+      // Debug: Print a sample of the GeoJSON structure (first few coordinates)
+      if (finalPolygons.isNotEmpty && finalPolygons.first.length > 0) {
+        final sampleCoords = finalPolygons.first.take(3).toList();
+        print('🔍 Sample polygon coordinates: $sampleCoords');
+      }
+      
+      final resp = await http.post(
+        url,
+        headers: {
+          'Authorization': apiKey.startsWith('Bearer ') ? apiKey : 'Bearer $apiKey',
+          'Content-Type': 'application/json',
+          'Accept': 'application/json, application/geo+json',
+        },
+        body: json.encode(requestBody),
+      );
+
+      print('📡 ORS avoid_polygons Response Status: ${resp.statusCode}');
+      
+      if (resp.statusCode == 200) {
+        final data = json.decode(resp.body) as Map<String, dynamic>;
+        
+        Map<String, dynamic>? route;
+        final routes = data['routes'] as List<dynamic>?;
+        final features = data['features'] as List<dynamic>?;
+        
+        if (routes != null && routes.isNotEmpty) {
+          route = routes.first as Map<String, dynamic>;
+        } else if (features != null && features.isNotEmpty) {
+          route = features.first as Map<String, dynamic>;
+        } else if (data['type'] == 'Feature') {
+          route = data;
+        }
+        
+        if (route != null) {
+          final geometryValue = route['geometry'];
+          
+          if (geometryValue != null) {
+            List<List<double>>? routeCoords;
+            
+            if (geometryValue is Map<String, dynamic>) {
+              // Geometry is GeoJSON format
+              final geometry = geometryValue;
+              final coordsList = (geometry['coordinates'] as List<dynamic>? ?? [])
+                  .cast<List<dynamic>>();
+              if (coordsList.isNotEmpty) {
+                routeCoords = coordsList
+                    .map((c) => [(c[0] as num).toDouble(), (c[1] as num).toDouble()])
+                    .toList();
+              }
+            } else if (geometryValue is String) {
+              // Geometry is encoded polyline (String)
+              print('✅ Geometry is encoded polyline (String), decoding...');
+              print('📍 Polyline length: ${geometryValue.length} characters');
+              final decodedPolyline = decodePolyline(geometryValue);
+              print('✅ Decoded ${decodedPolyline.length} coordinate points from polyline');
+              if (decodedPolyline.isNotEmpty) {
+                routeCoords = decodedPolyline
+                    .map((point) => [
+                          (point[1] as num).toDouble(),
+                          (point[0] as num).toDouble()
+                        ])
+                    .toList();
+              }
+            }
+            
+            // Parse steps
+            final properties = route['properties'] as Map<String, dynamic>?;
+            final segments = properties?['segments'] as List<dynamic>? ?? [];
+            final steps = <Map<String, dynamic>>[];
+            
+            for (final segmentData in segments) {
+              final segment = segmentData as Map<String, dynamic>;
+              final segmentSteps = (segment['steps'] as List<dynamic>? ?? []);
+              for (final stepData in segmentSteps) {
+                final step = stepData as Map<String, dynamic>;
+                final instruction = step['instruction'] as String?;
+                final distance = (step['distance'] as num?)?.toDouble() ?? 0.0;
+                if (instruction != null && instruction.isNotEmpty) {
+                  steps.add({'instruction': instruction, 'distance': distance});
+                }
+              }
+            }
+            
+            print('✅ Successfully parsed rerouted route with ${routeCoords?.length ?? 0} points');
+            return (routeCoords, steps.isNotEmpty ? steps : null);
+          }
+        }
+      } else {
+        // Non-200 response
+        print('❌ ORS avoid_polygons request failed with status ${resp.statusCode}');
+        print('Response body: ${resp.body}');
+        try {
+          final errorData = json.decode(resp.body) as Map<String, dynamic>?;
+          if (errorData != null) {
+            print('Error details: ${errorData['error'] ?? errorData}');
+          }
+        } catch (_) {}
+      }
+    } catch (e, stackTrace) {
+      print('❌ Exception calculating route with avoid_polygons: $e');
+      print('Stack trace: $stackTrace');
     }
     return (null, null);
   }

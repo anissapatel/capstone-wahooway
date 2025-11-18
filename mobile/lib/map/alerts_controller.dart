@@ -54,6 +54,29 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
 
   Map<String, dynamic>? metaFor(String docId) => _meta[docId];
 
+  /// Get all active alerts as a list
+  /// Each alert is a Map with: docId, title, description, lat, lon, etc.
+  List<Map<String, dynamic>> getAllAlerts() {
+    return _meta.values.toList();
+  }
+
+  /// Get all non-elevator alerts (alerts that should be avoided)
+  /// Filters out alerts containing "elevator" keyword
+  List<Map<String, dynamic>> getNonElevatorAlerts() {
+    return _meta.values.where((alert) {
+      final title = (alert['title'] ?? '').toString().toLowerCase();
+      final description = (alert['description'] ?? '').toString().toLowerCase();
+      final specificLocation = (alert['specificLocation'] ?? '').toString().toLowerCase();
+      
+      // Skip alerts that contain "elevator" anywhere in the text
+      final containsElevator = title.contains('elevator') ||
+          description.contains('elevator') ||
+          specificLocation.contains('elevator');
+      
+      return !containsElevator;
+    }).toList();
+  }
+
   // ---------- Firestore stream -> pins ----------
   void _watchAlerts() {
     final uid = FirebaseAuth.instance.currentUser?.uid;
