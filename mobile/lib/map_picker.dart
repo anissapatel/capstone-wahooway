@@ -5,7 +5,7 @@ import 'theme_controller.dart';
 
 // Mapbox style URLs (keep consistent with main map)
 const _pickerLightStyle = 'mapbox://styles/mapbox/streets-v12';
-const _pickerDarkStyle = 'mapbox://styles/mapbox/navigation-night-v1';
+const _pickerDarkStyle = 'mapbox://styles/mapbox/dark-v10';
 
 class MapPickerPage extends StatefulWidget {
   const MapPickerPage({super.key});
@@ -19,6 +19,7 @@ class _MapPickerPageState extends State<MapPickerPage> {
   bool _mapReady = false;
   double? _initLat;
   double? _initLon;
+  mapbox.CameraOptions? _initialCam;
   bool _isSelecting = false;
 
   @override
@@ -37,19 +38,6 @@ class _MapPickerPageState extends State<MapPickerPage> {
     // Set initial style and listen for theme changes
     _updateMapStyle();
     ThemeController.instance.mode.addListener(_updateMapStyle);
-
-    // If we have an initial location, move the camera there.
-    if (_initLat != null && _initLon != null) {
-      try {
-        await _mapController?.setCamera(
-          mapbox.CameraOptions(
-            // Note: Position expects (lon, lat)
-            center: mapbox.Point(coordinates: mapbox.Position(_initLon!, _initLat!)),
-            zoom: 16.0,
-          ),
-        );
-      } catch (_) {}
-    }
   }
 
   void _updateMapStyle() {
@@ -66,10 +54,37 @@ class _MapPickerPageState extends State<MapPickerPage> {
   @override
   void initState() {
     super.initState();
+    // Default to the campus center so the picker shows a sensible area immediately
+    _initialCam = mapbox.CameraOptions(
+      center: mapbox.Point(coordinates: mapbox.Position(-78.51168591844747, 38.03302785156142)),
+      zoom: 16.0,
+    );
+
     _loadCurrentPosition();
   }
 
   Future<void> _loadCurrentPosition() async {
+    // Fast path: try last known position first (usually immediate) so the picker
+    // jumps to the user's recent location quickly if available.
+    try {
+      final last = await geolocator.Geolocator.getLastKnownPosition();
+      if (last != null) {
+        _initLat = last.latitude;
+        _initLon = last.longitude;
+        _initialCam = mapbox.CameraOptions(
+          center: mapbox.Point(coordinates: mapbox.Position(_initLon!, _initLat!)),
+          zoom: 16.0,
+        );
+        if (_mapController != null) {
+          try {
+            // instant jump to be as fast as possible
+            await _mapController?.setCamera(_initialCam!);
+          } catch (_) {}
+        } else {
+          if (mounted) setState(() {});
+        }
+      }
+    } catch (_) {}
     try {
       final serviceEnabled = await geolocator.Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) return;
@@ -80,19 +95,22 @@ class _MapPickerPageState extends State<MapPickerPage> {
       if (permission == geolocator.LocationPermission.denied || permission == geolocator.LocationPermission.deniedForever) {
         return;
       }
-      final pos = await geolocator.Geolocator.getCurrentPosition(locationSettings: const geolocator.LocationSettings(accuracy: geolocator.LocationAccuracy.best));
+      final pos = await geolocator.Geolocator.getCurrentPosition(
+          locationSettings: const geolocator.LocationSettings(accuracy: geolocator.LocationAccuracy.best));
       _initLat = pos.latitude;
       _initLon = pos.longitude;
-      // if map already created, move camera
+      // Use the found position as the initial camera so the MapWidget starts there
+      _initialCam = mapbox.CameraOptions(
+        center: mapbox.Point(coordinates: mapbox.Position(_initLon!, _initLat!)),
+        zoom: 16.0,
+      );
+      // If the map is already created, move the camera instantly for fastest UX.
       if (_mapController != null) {
         try {
-          await _mapController?.setCamera(
-            mapbox.CameraOptions(
-              center: mapbox.Point(coordinates: mapbox.Position(_initLon!, _initLat!)),
-              zoom: 16.0,
-            ),
-          );
+          await _mapController?.setCamera(_initialCam!);
         } catch (_) {}
+      } else {
+        if (mounted) setState(() {});
       }
     } catch (_) {}
   }
@@ -169,6 +187,8 @@ class _MapPickerPageState extends State<MapPickerPage> {
       body: Stack(
         children: [
           mapbox.MapWidget(
+            styleUri: ThemeController.instance.mode.value == ThemeMode.dark ? _pickerDarkStyle : _pickerLightStyle,
+            cameraOptions: _initialCam,
             onMapCreated: _onMapCreated,
           ),
           // crosshair

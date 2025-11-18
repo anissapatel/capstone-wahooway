@@ -63,12 +63,21 @@ class _MapScreenState extends State<MapScreen> {
   // UI
   String get _styleUrl =>
       ThemeController.instance.mode.value == ThemeMode.dark
-          ? 'mapbox://styles/mapbox/navigation-night-v1'
-          : 'mapbox://styles/mapbox/streets-v12';
+        ? 'mapbox://styles/mapbox/dark-v10'
+        : 'mapbox://styles/mapbox/streets-v12';
 
   @override
   void initState() {
     super.initState();
+    // Default initial camera: UVA campus-ish center (lon, lat) — helps avoid a blank/shift on startup
+    _initialCam = mapbox.CameraOptions(
+      center: mapbox.Point(
+        coordinates: mapbox.Position(-78.51168591844747, 38.03302785156142),
+      ),
+      zoom: 15.0,
+    );
+    // Listen for theme changes and update the map style immediately when toggled
+    ThemeController.instance.mode.addListener(_onThemeChanged);
     _prepareInitialCamera();
   }
 
@@ -77,7 +86,17 @@ class _MapScreenState extends State<MapScreen> {
     _posSub?.cancel();
     _camDebounce?.cancel();
     _alerts.detach();
+    try {
+      ThemeController.instance.mode.removeListener(_onThemeChanged);
+    } catch (_) {}
     super.dispose();
+  }
+
+  void _onThemeChanged() {
+    try {
+      final uri = _styleUrl;
+      _map?.style.setStyleURI(uri);
+    } catch (_) {}
   }
 
   @override
@@ -234,7 +253,7 @@ class _MapScreenState extends State<MapScreen> {
       _initialCam = mapbox.CameraOptions(
         center: mapbox.Point(
             coordinates: mapbox.Position(_currLon!, _currLat!)),
-        zoom: 17.0,
+        zoom: 16.5,
       );
       setState(() {});
     } catch (_) {}
@@ -253,7 +272,7 @@ class _MapScreenState extends State<MapScreen> {
       await _map?.setCamera(mapbox.CameraOptions(
         center: mapbox.Point(
             coordinates: mapbox.Position(widget.focusLon!, widget.focusLat!)),
-        zoom: widget.focusZoom ?? 18.0,
+        zoom: widget.focusZoom ?? 16.5,
       ));
       if (widget.focusToast != null) _snack(widget.focusToast!);
     } else if (_initialCam != null) {
