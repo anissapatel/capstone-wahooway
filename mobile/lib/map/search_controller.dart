@@ -11,6 +11,8 @@ import 'package:http/http.dart' as http;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'package:google_polyline_algorithm/google_polyline_algorithm.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'accessible_points.dart';
 import 'alerts_controller.dart';
 
@@ -62,6 +64,28 @@ class AppSearchController {
   String? _mapboxToken() => dotenv.env['MAPBOX_ACCESS_TOKEN'];
   String? _orsApiKey() => dotenv.env['ORS_API_KEY'];
 
+  /// Get user's routing preference from Firebase (defaults to 'wheelchair')
+  Future<String> _getRoutingPreference() async {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return 'wheelchair';
+      
+      final snap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      
+      if (snap.exists) {
+        final data = snap.data()!;
+        final preference = data['routingPreference'] as String?;
+        return preference ?? 'wheelchair';
+      }
+    } catch (e) {
+      print('⚠️ Error fetching routing preference: $e');
+    }
+    return 'wheelchair'; // Default to wheelchair
+  }
+
   Future<void> searchPlaces(String query) async {
     suggestions.clear();
     routeCoords = null;
@@ -86,20 +110,20 @@ class AppSearchController {
     final mapboxResults = <Map<String, dynamic>>[];
     
     if (token != null) {
-      final url = Uri.parse(
-        'https://api.mapbox.com/geocoding/v5/mapbox.places/${Uri.encodeComponent(q)}.json'
-        '?access_token=$token&autocomplete=true&limit=7',
-      );
+    final url = Uri.parse(
+      'https://api.mapbox.com/geocoding/v5/mapbox.places/${Uri.encodeComponent(q)}.json'
+      '?access_token=$token&autocomplete=true&limit=7',
+    );
 
-      try {
-        final resp = await http.get(url);
-        if (resp.statusCode == 200) {
-          final data = json.decode(resp.body) as Map<String, dynamic>;
-          final feats = (data['features'] as List<dynamic>? ?? [])
-              .cast<Map<String, dynamic>>();
+    try {
+      final resp = await http.get(url);
+      if (resp.statusCode == 200) {
+        final data = json.decode(resp.body) as Map<String, dynamic>;
+        final feats = (data['features'] as List<dynamic>? ?? [])
+            .cast<Map<String, dynamic>>();
           mapboxResults.addAll(feats);
-        }
-      } catch (_) {
+      }
+    } catch (_) {
         // ignore network errors
       }
     }
@@ -155,9 +179,13 @@ class AppSearchController {
     
     print("🔑 Using ORS API Key: ${orsApiKey.substring(0, orsApiKey.length > 10 ? 10 : orsApiKey.length)}...");
 
-    // Calculate route using OpenRouteService wheelchair profile
+    // Get user's routing preference
+    final routingPreference = await _getRoutingPreference();
+    print("🛣️ Using routing preference: $routingPreference");
+
+    // Calculate route using OpenRouteService with user's preferred profile
     var routeResult = await _calculateRouteWithOpenRouteService(
-      curLon, curLat, destLon, destLat, orsApiKey,
+      curLon, curLat, destLon, destLat, orsApiKey, routingPreference,
     );
 
     if (routeResult.$1 == null) {
@@ -240,9 +268,9 @@ class AppSearchController {
             if (avoidPolygons.isNotEmpty) {
               print('📦 Created ${avoidPolygons.length} avoidance polygon(s) with ${radius}m radius');
               
-              // Reroute with avoid_polygons
+              // Reroute with avoid_polygons using user's routing preference
               final rerouteResult = await _calculateRouteWithAvoidPolygons(
-                curLon, curLat, destLon, destLat, avoidPolygons, orsApiKey,
+                curLon, curLat, destLon, destLat, avoidPolygons, orsApiKey, routingPreference,
               );
               
               if (rerouteResult.$1 != null) {
@@ -275,24 +303,71 @@ class AppSearchController {
     _onRouteChanged();
   }
 
-  /// Calculate route using OpenRouteService wheelchair profile
+  /// Calculate route using OpenRouteService with specified profile
+  /// routingPreference: 'wheelchair', 'crutches', or 'normal'
   /// Returns route coordinates and steps
   Future<(List<List<double>>?, List<Map<String, dynamic>>?)> _calculateRouteWithOpenRouteService(
-    double startLon, double startLat, double destLon, double destLat, String apiKey,
+    double startLon, double startLat, double destLon, double destLat, String apiKey, String routingPreference,
   ) async {
-    final url = Uri.parse('https://api.openrouteservice.org/v2/directions/wheelchair');
+    // Determine ORS endpoint and profile options based on routing preference
+    String endpoint;
+    Map<String, dynamic> requestBody;
+    
+    switch (routingPreference) {
+      case 'crutches':
+        // Use foot-walking with crutches-specific options
+        // Note: foot-walking profile doesn't support profile_params restrictions,
+        // so we just avoid steps and prefer shortest route
+        endpoint = 'foot-walking';
+        requestBody = {
+          'coordinates': [
+            [startLon, startLat],
+            [destLon, destLat]
+          ],
+          'format': 'geojson',
+          'instructions': true,
+          'geometry': true,
+          'preference': 'shortest', // Less distance is better for crutches users
+          'options': {
+            'avoid_features': ['steps'], // Avoid steps for crutches users
+          }
+        };
+        print('🔄 Calling OpenRouteService crutches routing (foot-walking, avoiding steps)...');
+        break;
+        
+      case 'normal':
+        // Use standard foot-walking
+        endpoint = 'foot-walking';
+        requestBody = {
+          'coordinates': [
+            [startLon, startLat],
+            [destLon, destLat]
+          ],
+          'format': 'geojson',
+          'instructions': true,
+          'geometry': true,
+        };
+        print('🔄 Calling OpenRouteService normal walking routing (foot-walking)...');
+        break;
+        
+      case 'wheelchair':
+      default:
+        // Use wheelchair profile (default)
+        endpoint = 'wheelchair';
+        requestBody = {
+          'coordinates': [
+            [startLon, startLat],
+            [destLon, destLat]
+          ],
+          'format': 'geojson',
+          'instructions': true,
+          'geometry': true,
+        };
+        print('🔄 Calling OpenRouteService wheelchair routing...');
+        break;
+    }
 
-    final requestBody = {
-      'coordinates': [
-        [startLon, startLat],
-        [destLon, destLat]
-      ],
-      'format': 'geojson',
-      'instructions': true,
-      'geometry': true,
-    };
-
-    print('🔄 Calling OpenRouteService wheelchair routing...');
+    final url = Uri.parse('https://api.openrouteservice.org/v2/directions/$endpoint');
     print('📍 Start: ($startLat, $startLon)');
     print('📍 End: ($destLat, $destLon)');
 
@@ -361,7 +436,7 @@ class AppSearchController {
           
           // Extract coordinates from GeoJSON LineString
           final coordsList = (geometry['coordinates'] as List<dynamic>? ?? [])
-              .cast<List<dynamic>>();
+                  .cast<List<dynamic>>();
 
           if (coordsList.isNotEmpty) {
             // ORS returns coordinates as [lon, lat]
@@ -689,13 +764,44 @@ class AppSearchController {
   }
 
   /// Calculate route with avoid_polygons using OpenRouteService
+  /// routingPreference: 'wheelchair', 'crutches', or 'normal'
   Future<(List<List<double>>?, List<Map<String, dynamic>>?)> _calculateRouteWithAvoidPolygons(
     double startLon, double startLat,
     double destLon, double destLat,
     List<List<List<double>>> avoidPolygons,
     String apiKey,
+    String routingPreference,
   ) async {
-    final url = Uri.parse('https://api.openrouteservice.org/v2/directions/wheelchair');
+    // Determine ORS endpoint and profile options based on routing preference
+    String endpoint;
+    Map<String, dynamic> baseOptions;
+    
+    switch (routingPreference) {
+      case 'crutches':
+        // Use foot-walking with crutches-specific options
+        // Note: foot-walking profile doesn't support profile_params restrictions,
+        // so we just avoid steps
+        endpoint = 'foot-walking';
+        baseOptions = {
+          'avoid_features': ['steps'], // Avoid steps for crutches users
+        };
+        break;
+        
+      case 'normal':
+        // Use standard foot-walking (no special restrictions)
+        endpoint = 'foot-walking';
+        baseOptions = {};
+        break;
+        
+      case 'wheelchair':
+      default:
+        // Use wheelchair profile (default)
+        endpoint = 'wheelchair';
+        baseOptions = {};
+        break;
+    }
+    
+    final url = Uri.parse('https://api.openrouteservice.org/v2/directions/$endpoint');
     
     // Validate and fix polygons first
     final validPolygons = <List<List<double>>>[];
@@ -741,15 +847,22 @@ class AppSearchController {
       print('🔍 Last point: ${finalPolygons.first.last}');
     }
     
+    // Build request body with avoid_polygons and profile options
+    final options = Map<String, dynamic>.from(baseOptions);
+    options['avoid_polygons'] = avoidPolygonsGeoJson;
+    
     final requestBody = {
       'coordinates': [[startLon, startLat], [destLon, destLat]],
       'format': 'geojson',
       'instructions': true,
       'geometry': true,
-      'options': {
-        'avoid_polygons': avoidPolygonsGeoJson,
-      },
+      'options': options,
     };
+    
+    // Add preference for crutches (shortest route)
+    if (routingPreference == 'crutches') {
+      requestBody['preference'] = 'shortest';
+    }
 
     try {
       print('📤 Requesting route with avoid_polygons...');

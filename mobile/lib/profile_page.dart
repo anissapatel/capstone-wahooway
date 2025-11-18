@@ -28,7 +28,7 @@ class _ProfilePageState extends State<ProfilePage> {
   final _birthdayCtrl = TextEditingController(); // read-only (yyyy-mm-dd)
 
   DateTime? _birthday;
-  String? _mobilityStatus;
+  String? _routingPreference;
   String? _photoUrl;
 
   bool _saving = false;
@@ -81,8 +81,8 @@ class _ProfilePageState extends State<ProfilePage> {
         final photo = data['photoURL'] as String?;
         _photoUrl = photo ?? user.photoURL;
 
-        // mobility status
-        _mobilityStatus = data['mobilityStatus'] as String?;
+        // routing preference (default to wheelchair if not set)
+        _routingPreference = data['routingPreference'] as String? ?? 'wheelchair';
 
         // birthday
         final bday = data['birthday'];
@@ -96,9 +96,18 @@ class _ProfilePageState extends State<ProfilePage> {
         }
       } else {
         _photoUrl = user.photoURL;
+        // New user: default routing preference to wheelchair
+        _routingPreference = 'wheelchair';
       }
     } catch (_) {
       _photoUrl = user.photoURL;
+      // On error, default to wheelchair
+      _routingPreference = 'wheelchair';
+    }
+    
+    // Ensure routingPreference is set (default to wheelchair)
+    if (_routingPreference == null) {
+      _routingPreference = 'wheelchair';
     }
 
     if (mounted) {
@@ -141,7 +150,7 @@ class _ProfilePageState extends State<ProfilePage> {
         'fullName': fullName.isEmpty ? null : fullName,
         'displayName': username, // legacy field
         'phone': _phoneCtrl.text.trim(),
-        'mobilityStatus': _mobilityStatus,
+        'routingPreference': _routingPreference ?? 'wheelchair',
         'photoURL': _photoUrl,
         'updatedAt': FieldValue.serverTimestamp(),
       };
@@ -443,33 +452,30 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Mobility status
+                  // Routing preference
                   DropdownButtonFormField<String>(
-                    value: _mobilityStatus,
+                    value: _routingPreference ?? 'wheelchair',
                     decoration: const InputDecoration(
-                      labelText: 'Mobility status',
-                      prefixIcon: Icon(Icons.accessibility_new),
+                      labelText: 'Routing preference',
+                      prefixIcon: Icon(Icons.route),
                       border: OutlineInputBorder(),
+                      helperText: 'Choose how you prefer to navigate routes',
                     ),
                     items: const [
                       DropdownMenuItem(
-                        value: 'No mobility impairment',
-                        child: Text('No mobility impairment'),
+                        value: 'wheelchair',
+                        child: Text('Wheelchair'),
                       ),
                       DropdownMenuItem(
-                        value: 'Uses crutches',
-                        child: Text('Uses crutches'),
+                        value: 'crutches',
+                        child: Text('Crutches / Low limitations'),
                       ),
                       DropdownMenuItem(
-                        value: 'Uses wheelchair',
-                        child: Text('Uses wheelchair'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'Prefer not to say',
-                        child: Text('Prefer not to say'),
+                        value: 'normal',
+                        child: Text('Normal walking'),
                       ),
                     ],
-                    onChanged: (val) => setState(() => _mobilityStatus = val),
+                    onChanged: (val) => setState(() => _routingPreference = val),
                   ),
                   const SizedBox(height: 20),
 
