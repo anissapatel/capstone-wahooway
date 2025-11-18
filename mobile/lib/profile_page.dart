@@ -1,9 +1,9 @@
-import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
+// import 'dart:io'; (commented out — photo upload currently unused)
+// import 'package:firebase_storage/firebase_storage.dart'; (commented out — photo upload currently unused)
+// import 'package:image_picker/image_picker.dart'; (commented out — photo upload currently unused)
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'firebase_auth_service.dart';
@@ -116,9 +116,10 @@ class _ProfilePageState extends State<ProfilePage> {
     super.dispose();
   }
 
-  // --------------------
-  // Pick & upload avatar
-  // --------------------
+  /*
+  --------------------
+  Pick & upload avatar (commented out)
+  --------------------
   Future<void> _pickAndUploadPhoto() async {
     final user = FirebaseAuthService.currentUser;
     if (user == null) return;
@@ -155,6 +156,7 @@ class _ProfilePageState extends State<ProfilePage> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Photo upload failed: $e')));
     }
   }
+  */
 
   // --------------
   // Save profile
@@ -272,36 +274,11 @@ class _ProfilePageState extends State<ProfilePage> {
               key: _formKey,
               child: Column(
                 children: [
-                  // Logo on the left and avatar to its right (side-by-side)
+                  // Centered logo (removed profile photo controls per request)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 20),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        // Logo
-                        const WahooLogo(height: 60),
-                        const SizedBox(width: 20),
-                        // Avatar with edit (to the right of the logo)
-                        Stack(
-                          alignment: Alignment.bottomRight,
-                          children: [
-                            CircleAvatar(
-                              radius: 56,
-                              backgroundImage: _photoUrl != null ? NetworkImage(_photoUrl!) : null,
-                              child: _photoUrl == null ? const Icon(Icons.person, size: 48) : null,
-                            ),
-                            Positioned(
-                              right: 0,
-                              bottom: 0,
-                              child: FloatingActionButton.small(
-                                onPressed: _saving ? null : _pickAndUploadPhoto,
-                                tooltip: 'Change photo',
-                                child: const Icon(Icons.edit),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                    child: Center(
+                      child: const WahooLogo(height: 80),
                     ),
                   ),
                   const SizedBox(height: 16),

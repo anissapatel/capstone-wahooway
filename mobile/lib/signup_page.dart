@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'firebase_auth_service.dart';
 import 'widgets/wahoo_logo.dart';
+import 'theme_controller.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class SignupPage extends StatefulWidget {
@@ -21,34 +22,32 @@ class _SignupPageState extends State<SignupPage> {
     }
   }
 
-Future<void> _createAccount() async {
-  try {
-    await FirebaseAuthService.signUp(
-      _emailController.text.trim(),
-      _passwordController.text,
-    );
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Account created 🎉')),
-    );
-    Navigator.pop(context); // back to login
-  } on FirebaseAuthException catch (e) {
-    String msg = 'Failed to create account';
-    if (e.code == 'weak-password') msg = 'Password must be at least 6 characters';
-    if (e.code == 'email-already-in-use') msg = 'Email already in use';
-    if (e.code == 'invalid-email') msg = 'Enter a valid email address';
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg)), // removed (e.code)
-    );
-  } catch (e) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Error: $e')),
-    );
+  Future<void> _createAccount() async {
+    try {
+      await FirebaseAuthService.signUp(
+        _emailController.text.trim(),
+        _passwordController.text,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Account created 🎉')),
+      );
+      Navigator.pop(context); // back to login
+    } on FirebaseAuthException catch (e) {
+      String msg = 'Failed to create account';
+      if (e.code == 'weak-password') msg = 'Password is too weak';
+      if (e.code == 'email-already-in-use') msg = 'Email already in use';
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$msg (${e.code})')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
+    }
   }
-}
-
 
   @override
   Widget build(BuildContext context) {
@@ -56,13 +55,26 @@ Future<void> _createAccount() async {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Create Account'),
-        backgroundColor: Colors.white,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         foregroundColor: scheme.primary,
         elevation: 1,
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: scheme.primary),
           onPressed: () => Navigator.pop(context),
         ),
+        actions: [
+          ValueListenableBuilder<ThemeMode>(
+            valueListenable: ThemeController.instance.mode,
+            builder: (context, mode, child) {
+              final isDark = mode == ThemeMode.dark;
+              return IconButton(
+                icon: Icon(isDark ? Icons.dark_mode : Icons.light_mode, color: scheme.primary),
+                onPressed: () => ThemeController.instance.toggle(),
+                tooltip: isDark ? 'Switch to light' : 'Switch to dark',
+              );
+            },
+          ),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(40),

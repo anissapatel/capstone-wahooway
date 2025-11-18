@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'firebase_auth_service.dart';
 import 'widgets/wahoo_logo.dart';
+import 'theme_controller.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'signup_page.dart';
 import 'map.dart';
@@ -66,6 +67,23 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        elevation: 0,
+        actions: [
+          ValueListenableBuilder<ThemeMode>(
+            valueListenable: ThemeController.instance.mode,
+            builder: (context, mode, child) {
+              final isDark = mode == ThemeMode.dark;
+              return IconButton(
+                icon: Icon(isDark ? Icons.dark_mode : Icons.light_mode, color: scheme.primary),
+                onPressed: () => ThemeController.instance.toggle(),
+                tooltip: isDark ? 'Switch to light' : 'Switch to dark',
+              );
+            },
+          ),
+        ],
+      ),
       body: Padding(
         padding: const EdgeInsets.all(40),
         child: Center(
