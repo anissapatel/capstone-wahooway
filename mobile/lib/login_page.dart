@@ -27,7 +27,6 @@ class _LoginPageState extends State<LoginPage> {
           _passwordController.text,
         );
 
-        // Persist login state locally (optional)
         final prefs = await SharedPreferences.getInstance();
         await prefs.setBool('loggedIn', true);
 
@@ -35,17 +34,21 @@ class _LoginPageState extends State<LoginPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Login successful! 🎉')),
         );
-        // Navigate to map and replace login page
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (context) => const MapScreen()),
         );
       } on FirebaseAuthException catch (e) {
-        String msg = 'Login failed';
-        if (e.code == 'user-not-found') msg = 'No user found for that email.';
-        if (e.code == 'wrong-password') msg = 'Incorrect password.';
+        String msg = 'Login failed. Please try again.';
+        if (e.code == 'user-not-found') {
+          msg = 'No user found for that email.';
+        } else if (e.code == 'wrong-password') {
+          msg = 'Incorrect password.';
+        } else if (e.code == 'invalid-email') {
+          msg = 'Please enter a valid email address.';
+        }
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$msg (${e.code})')),
+          SnackBar(content: Text(msg)),
         );
       } catch (e) {
         if (!mounted) return;
@@ -53,6 +56,42 @@ class _LoginPageState extends State<LoginPage> {
           SnackBar(content: Text('Error: $e')),
         );
       }
+    }
+  }
+
+  Future<void> _forgotPassword() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter your email to reset your password.')),
+      );
+      return;
+    }
+
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Password reset email sent. Check your inbox.'),
+        ),
+      );
+    } on FirebaseAuthException catch (e) {
+      String msg = 'Could not send reset email.';
+      if (e.code == 'user-not-found') {
+        msg = 'No user found for that email.';
+      } else if (e.code == 'invalid-email') {
+        msg = 'Please enter a valid email address.';
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error: $e')),
+      );
     }
   }
 
@@ -76,7 +115,10 @@ class _LoginPageState extends State<LoginPage> {
             builder: (context, mode, child) {
               final isDark = mode == ThemeMode.dark;
               return IconButton(
-                icon: Icon(isDark ? Icons.dark_mode : Icons.light_mode, color: scheme.primary),
+                icon: Icon(
+                  isDark ? Icons.dark_mode : Icons.light_mode,
+                  color: scheme.primary,
+                ),
                 onPressed: () => ThemeController.instance.toggle(),
                 tooltip: isDark ? 'Switch to light' : 'Switch to dark',
               );
@@ -93,9 +135,9 @@ class _LoginPageState extends State<LoginPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 40),
-                  child: const WahooLogo(height: 80),
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 40),
+                  child: WahooLogo(height: 80),
                 ),
                 Center(
                   child: Text(
@@ -123,7 +165,18 @@ class _LoginPageState extends State<LoginPage> {
                   validator: (v) => v!.isEmpty ? 'Enter password' : null,
                   onFieldSubmitted: (_) => _login(),
                 ),
-                const SizedBox(height: 20),
+                // Forgot password link
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _forgotPassword,
+                    style: TextButton.styleFrom(
+                      foregroundColor: scheme.secondary,
+                    ),
+                    child: const Text('Forgot password?'),
+                  ),
+                ),
+                const SizedBox(height: 8),
                 ElevatedButton(
                   onPressed: _login,
                   style: ElevatedButton.styleFrom(

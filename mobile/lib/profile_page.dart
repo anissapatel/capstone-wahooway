@@ -1,10 +1,7 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-// import 'dart:io'; (commented out — photo upload currently unused)
-// import 'package:firebase_storage/firebase_storage.dart'; (commented out — photo upload currently unused)
-// import 'package:image_picker/image_picker.dart'; (commented out — photo upload currently unused)
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import 'firebase_auth_service.dart';
 import 'login_page.dart';
@@ -24,13 +21,14 @@ class _ProfilePageState extends State<ProfilePage> {
   final _formKey = GlobalKey<FormState>();
 
   // Controllers / fields
-  final _nameCtrl = TextEditingController();
+  final _usernameCtrl = TextEditingController();
+  final _fullNameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
-  final _birthdayCtrl = TextEditingController(); // read-only display (yyyy-mm-dd)
+  final _birthdayCtrl = TextEditingController(); // read-only (yyyy-mm-dd)
 
   DateTime? _birthday;
-  String? _gender; // 'Female', 'Male', 'Non-binary', 'Prefer not to say', 'Other'
+  String? _mobilityStatus;
   String? _photoUrl;
 
   bool _saving = false;
@@ -46,22 +44,34 @@ class _ProfilePageState extends State<ProfilePage> {
     final user = FirebaseAuthService.currentUser;
     if (user == null) {
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
+      Navigator.of(context)
+          .pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
       return;
     }
 
-    // Prefill from Auth
     _emailCtrl.text = user.email ?? '';
-    _nameCtrl.text = _bestLabelFromAuth(user);
+    _usernameCtrl.text = _bestLabelFromAuth(user);
 
-    // Try loading Firestore profile
     try {
-      final snap = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+      final snap =
+          await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
       if (snap.exists) {
         final data = snap.data()!;
-        // name (displayName preferred from doc if set)
+
+        // username (fallback to displayName if old docs)
+        final username = (data['username'] as String?)?.trim();
         final displayName = (data['displayName'] as String?)?.trim();
-        if (displayName != null && displayName.isNotEmpty) _nameCtrl.text = displayName;
+        if (username != null && username.isNotEmpty) {
+          _usernameCtrl.text = username;
+        } else if (displayName != null && displayName.isNotEmpty) {
+          _usernameCtrl.text = displayName;
+        }
+
+        // full name
+        final fullName = (data['fullName'] as String?)?.trim();
+        if (fullName != null && fullName.isNotEmpty) {
+          _fullNameCtrl.text = fullName;
+        }
 
         // phone
         final phone = data['phone'] as String?;
@@ -71,26 +81,23 @@ class _ProfilePageState extends State<ProfilePage> {
         final photo = data['photoURL'] as String?;
         _photoUrl = photo ?? user.photoURL;
 
-        // gender
-        _gender = data['gender'] as String?;
+        // mobility status
+        _mobilityStatus = data['mobilityStatus'] as String?;
 
         // birthday
         final bday = data['birthday'];
         if (bday is Timestamp) {
           _birthday = bday.toDate();
         } else if (bday is String && bday.isNotEmpty) {
-          // if stored as ISO string
           _birthday = DateTime.tryParse(bday);
         }
         if (_birthday != null) {
           _birthdayCtrl.text = _fmtYMD(_birthday!);
         }
       } else {
-        // no doc yet — still show Auth photo if present
         _photoUrl = user.photoURL;
       }
     } catch (_) {
-      // ignore load errors; user can still edit
       _photoUrl = user.photoURL;
     }
 
@@ -99,7 +106,7 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  String _bestLabelFromAuth(user) {
+  String _bestLabelFromAuth(User user) {
     final displayName = (user.displayName ?? '').trim();
     if (displayName.isNotEmpty) return displayName;
     final email = (user.email ?? '').trim();
@@ -109,58 +116,15 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   void dispose() {
-    _nameCtrl.dispose();
+    _usernameCtrl.dispose();
+    _fullNameCtrl.dispose();
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
     _birthdayCtrl.dispose();
     super.dispose();
   }
 
-  /*
-  --------------------
-  Pick & upload avatar (commented out)
-  --------------------
-  Future<void> _pickAndUploadPhoto() async {
-    final user = FirebaseAuthService.currentUser;
-    if (user == null) return;
-
-    try {
-      final picker = ImagePicker();
-      final picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
-      if (picked == null) return;
-
-      setState(() => _saving = true);
-
-      final file = File(picked.path);
-      final ref = FirebaseStorage.instance.ref().child('users/${user.uid}/profile.jpg');
-      final task = await ref.putFile(file);
-      final url = await task.ref.getDownloadURL();
-
-      // Save to Firestore + Auth
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'photoURL': url,
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-
-      await FirebaseAuthService.updateAuthProfile(photoURL: url);
-
-      if (!mounted) return;
-      setState(() {
-        _photoUrl = url;
-        _saving = false;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Photo updated')));
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Photo upload failed: $e')));
-    }
-  }
-  */
-
-  // --------------
-  // Save profile
-  // --------------
+  // -------------- Save profile --------------
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     final user = FirebaseAuthService.currentUser;
@@ -169,40 +133,169 @@ class _ProfilePageState extends State<ProfilePage> {
     setState(() => _saving = true);
 
     try {
+      final username = _usernameCtrl.text.trim();
+      final fullName = _fullNameCtrl.text.trim();
+
       final data = <String, dynamic>{
-        'displayName': _nameCtrl.text.trim(),
+        'username': username,
+        'fullName': fullName.isEmpty ? null : fullName,
+        'displayName': username, // legacy field
         'phone': _phoneCtrl.text.trim(),
-        'gender': _gender,
+        'mobilityStatus': _mobilityStatus,
         'photoURL': _photoUrl,
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
-      // Store birthday: as Timestamp (preferred)
       if (_birthday != null) {
         data['birthday'] = Timestamp.fromDate(_birthday!);
       } else {
-        data['birthday'] = null; // clears existing if any (merge true keeps other keys)
+        data['birthday'] = null;
       }
 
-      // Upsert Firestore
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).set(data, SetOptions(merge: true));
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .set(data, SetOptions(merge: true));
 
-      // Keep Firebase Auth displayName in sync
-      await FirebaseAuthService.updateAuthProfile(displayName: _nameCtrl.text.trim());
+      final authDisplay =
+          fullName.isNotEmpty ? fullName : (username.isNotEmpty ? username : null);
+      if (authDisplay != null) {
+        await FirebaseAuthService.updateAuthProfile(displayName: authDisplay);
+      }
 
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile saved ✅')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Profile saved ✅')));
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Save failed: $e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Save failed: $e')));
     }
   }
 
-  // --------------
-  // Pick birthday
-  // --------------
+  // -------------- Change password --------------
+  Future<void> _showChangePasswordDialog() async {
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final outerCtx = context;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        bool submitting = false;
+
+        return StatefulBuilder(
+          builder: (ctx, setStateDialog) {
+            Future<void> submit() async {
+              if (submitting) return;
+              if (!formKey.currentState!.validate()) return;
+
+              setStateDialog(() => submitting = true);
+              try {
+                final user = FirebaseAuth.instance.currentUser;
+                if (user == null) {
+                  Navigator.of(ctx).pop();
+                  ScaffoldMessenger.of(outerCtx).showSnackBar(
+                    const SnackBar(content: Text('You are not signed in.')),
+                  );
+                  return;
+                }
+
+                final newPassword = newCtrl.text.trim();
+                await user.updatePassword(newPassword);
+
+                if (!mounted) return;
+                Navigator.of(ctx).pop();
+                ScaffoldMessenger.of(outerCtx).showSnackBar(
+                  const SnackBar(content: Text('Password updated ✅')),
+                );
+              } on FirebaseAuthException catch (e) {
+                String msg = 'Could not change password.';
+                if (e.code == 'weak-password') {
+                  msg = 'Password must be at least 6 characters.';
+                } else if (e.code == 'requires-recent-login') {
+                  msg =
+                      'For security, please log out and log back in, then try again.';
+                }
+                setStateDialog(() => submitting = false);
+                ScaffoldMessenger.of(outerCtx).showSnackBar(
+                  SnackBar(content: Text(msg)),
+                );
+              } catch (e) {
+                setStateDialog(() => submitting = false);
+                ScaffoldMessenger.of(outerCtx).showSnackBar(
+                  SnackBar(content: Text('Error: $e')),
+                );
+              }
+            }
+
+            return AlertDialog(
+              title: const Text('Change password'),
+              content: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: newCtrl,
+                      obscureText: true,
+                      decoration:
+                          const InputDecoration(labelText: 'New password'),
+                      validator: (v) {
+                        final value = v ?? '';
+                        if (value.isEmpty) return 'Enter a new password';
+                        if (value.length < 6) {
+                          return 'Password must be at least 6 characters.';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: confirmCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                          labelText: 'Confirm new password'),
+                      validator: (v) {
+                        if (v == null || v.isEmpty) {
+                          return 'Please confirm your password';
+                        }
+                        if (v != newCtrl.text) {
+                          return 'Passwords do not match';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('Cancel'),
+                ),
+                TextButton(
+                  onPressed: submitting ? null : submit,
+                  child: submitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Change'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // -------------- Pick birthday --------------
   Future<void> _pickBirthday() async {
     final initial = _birthday ?? DateTime(2000, 1, 1);
     final first = DateTime(1900, 1, 1);
@@ -223,17 +316,13 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   String _fmtYMD(DateTime d) {
-    // yyyy-mm-dd (no intl dependency)
     final y = d.year.toString().padLeft(4, '0');
     final m = d.month.toString().padLeft(2, '0');
     final day = d.day.toString().padLeft(2, '0');
     return '$y-$m-$day';
-    // (We store Timestamp; this is just for display)
   }
 
-  // --------------
-  // Logout
-  // --------------
+  // -------------- Logout --------------
   Future<void> _logout() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -241,8 +330,12 @@ class _ProfilePageState extends State<ProfilePage> {
         title: const Text('Log out'),
         content: const Text('Are you sure you want to log out?'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Log out')),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Log out')),
         ],
       ),
     );
@@ -252,7 +345,8 @@ class _ProfilePageState extends State<ProfilePage> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('loggedIn', false);
     if (!mounted) return;
-    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
+    Navigator.of(context)
+        .pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
   }
 
   @override
@@ -274,7 +368,6 @@ class _ProfilePageState extends State<ProfilePage> {
               key: _formKey,
               child: Column(
                 children: [
-                  // Centered logo (removed profile photo controls per request)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 20),
                     child: Center(
@@ -295,15 +388,28 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Name
+                  // Username
                   TextFormField(
-                    controller: _nameCtrl,
+                    controller: _usernameCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Name',
+                      labelText: 'Username',
                       prefixIcon: Icon(Icons.person),
                       border: OutlineInputBorder(),
                     ),
-                    validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter your name' : null,
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Please enter a username'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Full Name
+                  TextFormField(
+                    controller: _fullNameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Full Name',
+                      prefixIcon: Icon(Icons.badge),
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                   const SizedBox(height: 12),
 
@@ -319,7 +425,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Birthday picker (read-only text field)
+                  // Birthday
                   TextFormField(
                     controller: _birthdayCtrl,
                     readOnly: true,
@@ -337,26 +443,37 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Gender dropdown
+                  // Mobility status
                   DropdownButtonFormField<String>(
-                    value: _gender,
+                    value: _mobilityStatus,
                     decoration: const InputDecoration(
-                      labelText: 'Gender',
-                      prefixIcon: Icon(Icons.badge),
+                      labelText: 'Mobility status',
+                      prefixIcon: Icon(Icons.accessibility_new),
                       border: OutlineInputBorder(),
                     ),
                     items: const [
-                      DropdownMenuItem(value: 'Female', child: Text('Female')),
-                      DropdownMenuItem(value: 'Male', child: Text('Male')),
-                      DropdownMenuItem(value: 'Non-binary', child: Text('Non-binary')),
-                      DropdownMenuItem(value: 'Prefer not to say', child: Text('Prefer not to say')),
-                      DropdownMenuItem(value: 'Other', child: Text('Other')),
+                      DropdownMenuItem(
+                        value: 'No mobility impairment',
+                        child: Text('No mobility impairment'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Uses crutches',
+                        child: Text('Uses crutches'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Uses wheelchair',
+                        child: Text('Uses wheelchair'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Prefer not to say',
+                        child: Text('Prefer not to say'),
+                      ),
                     ],
-                    onChanged: (val) => setState(() => _gender = val),
+                    onChanged: (val) => setState(() => _mobilityStatus = val),
                   ),
                   const SizedBox(height: 20),
 
-                  // Save + Logout
+                  // Save
                   Row(
                     children: [
                       Expanded(
@@ -366,7 +483,8 @@ class _ProfilePageState extends State<ProfilePage> {
                               ? const SizedBox(
                                   width: 18,
                                   height: 18,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
                                 )
                               : const Icon(Icons.save),
                           label: Text(_saving ? 'Saving...' : 'Save'),
@@ -375,6 +493,16 @@ class _ProfilePageState extends State<ProfilePage> {
                     ],
                   ),
                   const SizedBox(height: 12),
+
+                  // Change password
+                  OutlinedButton.icon(
+                    onPressed: _saving ? null : _showChangePasswordDialog,
+                    icon: const Icon(Icons.lock_reset),
+                    label: const Text('Change password'),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Log out
                   TextButton.icon(
                     onPressed: _saving ? null : _logout,
                     icon: const Icon(Icons.logout),
@@ -387,12 +515,13 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
       ),
       bottomNavigationBar: Taskbar(currentIndex: 0, onTap: (idx) async {
-        // Order [Profile, Map, Alerts] => Profile index 0
-        if (idx == 0) return; // already on profile
+        if (idx == 0) return;
         if (idx == 1) {
-          Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const MapScreen()));
+          Navigator.of(context).pushReplacement(
+              MaterialPageRoute(builder: (_) => const MapScreen()));
         } else if (idx == 2) {
-          Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const AlertsPage()));
+          Navigator.of(context).pushReplacement(
+              MaterialPageRoute(builder: (_) => const AlertsPage()));
         }
       }),
     );
