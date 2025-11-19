@@ -17,6 +17,7 @@ import '../firebase_auth_service.dart';
 import '../theme_controller.dart';
 import '../favorites_page.dart';
 import '../widgets/favorite_route_button.dart';
+import '../widgets/wahoo_logo.dart';
 
 
 import 'alerts_controller.dart';
@@ -220,12 +221,7 @@ class _MapScreenState extends State<MapScreen> {
               }
             },
           ),
-
-          IconButton(
-            tooltip: 'Log out',
-            icon: const Icon(Icons.logout),
-            onPressed: _logout,
-          ),
+          // Removed logout button
         ],
       ),
       body: Stack(
@@ -270,18 +266,30 @@ class _MapScreenState extends State<MapScreen> {
                 },
               ),
             ),
-           /// --- FAVORITE BUTTON (TOP LEFT) ---
-            if (routeCoords != null && routeCoords.isNotEmpty)
-              Positioned(
-                top: 16,
-                left: 16,
-                child: FavoriteRouteButton(
-                  routeCoords: routeCoords,
-                  routeName: _searchField.text.trim().isNotEmpty
-                      ? _searchField.text.trim()
-                      : "Saved Route",
-                ),
+          // --- FAVORITE BUTTON (BOTTOM RIGHT, ABOVE NAV BAR) ---
+          if (routeCoords != null && routeCoords.isNotEmpty)
+            Positioned(
+              right: 24,
+              bottom: 90,
+              child: FavoriteRouteButton(
+                routeCoords: routeCoords,
+                routeName: _searchField.text.trim().isNotEmpty
+                    ? _searchField.text.trim()
+                    : "Saved Route",
               ),
+            ),
+          // --- TRANSPARENT LOGO (TOP RIGHT) ---
+          Positioned(
+            top: 18,
+            right: 18,
+            child: Opacity(
+              opacity: 0.65,
+              child: SizedBox(
+                height: 48,
+                child: WahooLogo(height: 48),
+              ),
+            ),
+          ),
         ],
       ),
       bottomNavigationBar: Taskbar(currentIndex: 1, onTap: (idx) {
