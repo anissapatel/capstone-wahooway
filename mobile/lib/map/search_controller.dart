@@ -299,7 +299,7 @@ class AppSearchController {
     routeSteps = finalSteps;
 
     await _drawRouteOnMap(finalRoute);
-
+    suggestions.clear();
     _onRouteChanged();
   }
 
