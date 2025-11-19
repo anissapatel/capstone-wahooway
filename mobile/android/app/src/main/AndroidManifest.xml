@@ -5,7 +5,7 @@
     <!-- Might not need this background location permission ^^ -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <application
-        android:label="mobile"
+        android:label="WahooWay"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
