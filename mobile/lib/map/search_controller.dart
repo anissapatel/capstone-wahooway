@@ -982,6 +982,14 @@ class AppSearchController {
     return (null, null);
   }
 
+  Future<void> loadSavedRoute(List<List<double>> coords) async {
+    routeCoords = coords;
+    routeSteps = null; 
+    await _drawRouteOnMap(coords);
+    _onRouteChanged();
+  }
+
+
   Future<void> _drawRouteOnMap(List<List<double>>? coords) async {
     // Clear old
     try {

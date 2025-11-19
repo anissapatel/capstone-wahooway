@@ -15,6 +15,9 @@ import '../profile_page.dart';
 import '../alerts_page.dart';
 import '../firebase_auth_service.dart';
 import '../theme_controller.dart';
+import '../favorites_page.dart';
+import '../widgets/favorite_route_button.dart';
+
 
 import 'alerts_controller.dart';
 import 'map_utils.dart';
@@ -169,6 +172,56 @@ class _MapScreenState extends State<MapScreen> {
             },
           ),
           IconButton(
+            tooltip: "Favorites",
+            icon: const Icon(Icons.favorite_border),
+            onPressed: () async {
+              final selectedRoute = await Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => FavoritesPage()),
+              );
+
+              if (selectedRoute != null) {
+                final data = selectedRoute;
+
+                // -------------------------------------
+                // 1️⃣ Build coordinates from saved data
+                // -------------------------------------
+                final stored = (data["routeData"] as List<dynamic>).map((p) {
+                  final lat = (p["lat"] as num).toDouble();
+                  final lon = (p["lon"] as num).toDouble();
+                  return [lon, lat];    // YOUR MAP USES [lon, lat]
+                }).toList();
+
+                // -------------------------------------
+                // 2️⃣ Load into your search controller
+                // -------------------------------------
+                _search.routeCoords = stored;
+                _search.routeSteps = []; // or null
+
+                // -------------------------------------
+                // 3️⃣ Draw route polyline on the map
+                // -------------------------------------
+                await _search.clearRoute();
+                await _search.loadSavedRoute(stored);
+
+                setState(() {});
+
+                // -------------------------------------
+                // 4️⃣ Move camera to starting point
+                // -------------------------------------
+                final first = stored.first;
+                _map?.setCamera(
+                  mapbox.CameraOptions(
+                    center: mapbox.Point(
+                      coordinates: mapbox.Position(first[0], first[1]),
+                    ),
+                    zoom: 16.0,
+                  ),
+                );
+              }
+            },
+          ),
+
+          IconButton(
             tooltip: 'Log out',
             icon: const Icon(Icons.logout),
             onPressed: _logout,
@@ -217,6 +270,18 @@ class _MapScreenState extends State<MapScreen> {
                 },
               ),
             ),
+           /// --- FAVORITE BUTTON (TOP LEFT) ---
+            if (routeCoords != null && routeCoords.isNotEmpty)
+              Positioned(
+                top: 16,
+                left: 16,
+                child: FavoriteRouteButton(
+                  routeCoords: routeCoords,
+                  routeName: _searchField.text.trim().isNotEmpty
+                      ? _searchField.text.trim()
+                      : "Saved Route",
+                ),
+              ),
         ],
       ),
       bottomNavigationBar: Taskbar(currentIndex: 1, onTap: (idx) {
