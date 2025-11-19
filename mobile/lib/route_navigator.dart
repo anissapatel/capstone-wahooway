@@ -24,8 +24,15 @@ class RouteNavigator extends StatefulWidget {
   final List<List<double>> routeCoords; // each entry: [lon, lat]
   final mapbox.MapboxMap? mapController;
   final List<Map<String, dynamic>>? steps; // optional step-by-step instructions
+  final VoidCallback onEndRoute;
 
-  const RouteNavigator({super.key, required this.routeCoords, this.mapController, this.steps});
+  const RouteNavigator({
+    super.key,
+    required this.routeCoords,
+    this.mapController,
+    this.steps,
+    required this.onEndRoute,
+  });
 
   @override
   State<RouteNavigator> createState() => _RouteNavigatorState();
@@ -125,11 +132,17 @@ class _RouteNavigatorState extends State<RouteNavigator> {
     setState(() {});
   }
 
-  void _stopNavigation() {
-    _tickTimer?.cancel();
-    _navigating = false;
-    _status = 'Stopped';
-    setState(() {});
+  void _stopNavigation({bool paused = false}) {
+  _tickTimer?.cancel();
+  _navigating = false;
+  _status = paused ? 'Paused' : 'Stopped';
+  setState(() {});
+}
+
+  void _endRoute() {
+    _stopNavigation(paused: false);
+  //  _removeNavigatorSourcesAndLayers();
+    widget.onEndRoute();
   }
 
   Future<void> _updateNavigatorVisuals() async {
@@ -223,11 +236,15 @@ class _RouteNavigatorState extends State<RouteNavigator> {
     if (!mounted) return;
     final coords = widget.routeCoords;
     if (_index >= coords.length - 1) {
-      _stopNavigation();
+      _tickTimer?.cancel();
+      _navigating = false;
       _status = 'Arrived';
+      _remainingMeters = 0.0;
+      _eta = Duration.zero;
       setState(() {});
       return;
     }
+
 
     // distance between current index and next point
     final cur = coords[_index];
@@ -237,17 +254,22 @@ class _RouteNavigatorState extends State<RouteNavigator> {
     // move along the segment by speed
     final move = _speedMetersPerSec * 1.0; // meters per tick (1s)
     if (move >= segDist) {
-      // advance index
+    // advance index
       _index++;
       _remainingMeters = math.max(0.0, _remainingMeters - segDist);
       if (_index >= coords.length - 1) {
         await _moveCameraTo(nxt[0], nxt[1]);
-        _stopNavigation();
+        _tickTimer?.cancel();
+        _navigating = false;
         _status = 'Arrived';
+        _remainingMeters = 0.0;
+        _eta = Duration.zero;
         setState(() {});
         return;
       }
-    } else {
+    }
+
+    else {
       // interpolate position
       final frac = move / segDist;
       final lon = cur[0] + (nxt[0] - cur[0]) * frac;
@@ -306,6 +328,28 @@ class _RouteNavigatorState extends State<RouteNavigator> {
         currentInstruction = (steps[stepIdx]['instruction'] as String?) ?? '';
       }
     }
+    if (_status == 'Arrived' || _remainingMeters <= 0.0) {
+      return const SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: 16.0),
+          child: Center(
+            child: Card(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Text(
+                  'You have arrived!',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
 
     return SafeArea(
       child: Column(
@@ -316,9 +360,23 @@ class _RouteNavigatorState extends State<RouteNavigator> {
             children: [
               const SizedBox(width: 8),
               ElevatedButton.icon(
-                onPressed: _navigating ? _stopNavigation : _startNavigation,
-                icon: Icon(_navigating ? Icons.stop : Icons.play_arrow),
-                label: Text(_navigating ? 'Stop' : 'Start route'),
+                onPressed: _navigating
+                  ? () => _stopNavigation(paused: true)
+                  : _startNavigation,
+                icon: Icon(_navigating ? Icons.pause : Icons.play_arrow),
+                label: Text(_navigating ? 'Pause' : 'Start route'),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton(
+                onPressed: _endRoute,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+               ),
+                child: const Text('End'),
               ),
               const SizedBox(width: 12),
               Expanded(

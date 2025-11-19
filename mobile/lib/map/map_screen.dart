@@ -211,6 +211,10 @@ class _MapScreenState extends State<MapScreen> {
                 routeCoords: routeCoords,
                 mapController: _map,
                 steps: routeSteps,
+                onEndRoute: () async {
+                  await _search.clearRoute();  // clear red polyline + state
+                  setState(() {});
+                },
               ),
             ),
         ],

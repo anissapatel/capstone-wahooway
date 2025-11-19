@@ -38,6 +38,14 @@ class AppSearchController {
   // Route style ids
   static const _srcId = 'route_source';
   static const _layerId = 'route_layer';
+  
+  /// Clear current route from state and from the map.
+  Future<void> clearRoute() async {
+    routeCoords = null;
+     routeSteps = null;
+     await _drawRouteOnMap(null); // removes layer/source
+     _onRouteChanged();
+ }
 
   void attach({
     required mapbox.MapboxMap map,
