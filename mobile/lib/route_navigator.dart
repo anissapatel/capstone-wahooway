@@ -117,7 +117,7 @@ class _RouteNavigatorState extends State<RouteNavigator> {
   Future<void> _moveCameraTo(double lon, double lat) async {
     try {
       if (widget.mapController == null) return;
-      final opts = mapbox.CameraOptions(center: mapbox.Point(coordinates: mapbox.Position(lon, lat)), zoom: 15.0);
+      final opts = mapbox.CameraOptions(center: mapbox.Point(coordinates: mapbox.Position(lon, lat)), zoom: 18.5);
       await widget.mapController!.setCamera(opts);
     } catch (_) {}
   }
