@@ -4,7 +4,7 @@ import 'package:geolocator/geolocator.dart' as geolocator;
 import 'theme_controller.dart';
 
 // Mapbox style URLs (keep consistent with main map)
-const _pickerLightStyle = 'mapbox://styles/mapbox/streets-v12';
+const _pickerLightStyle = 'mapbox://styles/mapbox/standard';
 const _pickerDarkStyle = 'mapbox://styles/mapbox/dark-v10';
 
 class MapPickerPage extends StatefulWidget {

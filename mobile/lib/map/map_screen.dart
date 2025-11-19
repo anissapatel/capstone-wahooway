@@ -67,7 +67,7 @@ class _MapScreenState extends State<MapScreen> {
   String get _styleUrl =>
       ThemeController.instance.mode.value == ThemeMode.dark
         ? 'mapbox://styles/mapbox/dark-v10'
-        : 'mapbox://styles/mapbox/streets-v12';
+        : 'mapbox://styles/mapbox/standard';
 
   @override
   void initState() {
