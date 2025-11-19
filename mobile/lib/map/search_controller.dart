@@ -700,7 +700,7 @@ class AppSearchController {
     // Validate polygon has at least 4 points (3 + closing point)
     if (polygon.length < 4) {
       print('⚠️ Warning: Buffer polygon has only ${polygon.length} points, minimum is 4');
-    }
+                }
     
     return polygon;
   }

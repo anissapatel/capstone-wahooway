@@ -472,7 +472,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                       DropdownMenuItem(
                         value: 'normal',
-                        child: Text('Normal walking'),
+                        child: Text('Walking'),
                       ),
                     ],
                     onChanged: (val) => setState(() => _routingPreference = val),

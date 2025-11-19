@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- UVA Colors -->
+    <color name="uva_blue">#232D4B</color>
+    <color name="uva_blue_25">#C8CBD2</color>
+    <color name="uva_orange">#E57200</color>
+    <color name="uva_orange_25">#F9DCBF</color>
+</resources>
