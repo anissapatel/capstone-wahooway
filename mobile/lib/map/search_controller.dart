@@ -1,4 +1,5 @@
 // lib/map/search_controller.dart
+// ignore_for_file: avoid_print
 //
 // A lightweight search + routing engine for MapScreen.
 // - Avoids name clash with Flutter's material SearchController by exporting AppSearchController.
@@ -469,8 +470,8 @@ class AppSearchController {
               // Convert from [lat, lon] to [lon, lat] format for consistency
               routeCoords = decodedPolyline
                   .map((point) => [
-                        (point[1] as num).toDouble(), // longitude
-                        (point[0] as num).toDouble()  // latitude
+                        (point[1]).toDouble(), // longitude
+                        (point[0]).toDouble()  // latitude
                       ])
                   .toList();
               print('✅ Decoded ${routeCoords.length} coordinate points from polyline');
@@ -878,7 +879,7 @@ class AppSearchController {
       print('📍 Start: [$startLon, $startLat], End: [$destLon, $destLat]');
       
       // Debug: Print a sample of the GeoJSON structure (first few coordinates)
-      if (finalPolygons.isNotEmpty && finalPolygons.first.length > 0) {
+      if (finalPolygons.isNotEmpty && finalPolygons.first.isNotEmpty) {
         final sampleCoords = finalPolygons.first.take(3).toList();
         print('🔍 Sample polygon coordinates: $sampleCoords');
       }
@@ -935,8 +936,8 @@ class AppSearchController {
               if (decodedPolyline.isNotEmpty) {
                 routeCoords = decodedPolyline
                     .map((point) => [
-                          (point[1] as num).toDouble(),
-                          (point[0] as num).toDouble()
+                          (point[1]).toDouble(),
+                          (point[0]).toDouble()
                         ])
                     .toList();
               }
@@ -986,6 +987,35 @@ class AppSearchController {
     routeCoords = coords;
     routeSteps = null; 
     await _drawRouteOnMap(coords);
+    _onRouteChanged();
+  }
+
+  /// Compute a fresh route from the device's current location to [dest]
+  /// where [dest] is a `[lon, lat]` pair. Uses the same ORS routing
+  /// machinery as search suggestions. If routing fails this method
+  /// leaves existing state untouched and returns.
+  Future<void> loadRouteFromCurrentTo(List<double> dest) async {
+    if (dest.length < 2) return;
+    final loc = await _onNeedCurrentLocation();
+    final curLat = loc.lat;
+    final curLon = loc.lon;
+    if (curLat == null || curLon == null) return;
+
+    final orsApiKey = _orsApiKey();
+    if (orsApiKey == null || orsApiKey.isEmpty) return;
+
+    final routingPreference = await _getRoutingPreference();
+
+    final routeResult = await _calculateRouteWithOpenRouteService(
+      curLon, curLat, dest[0], dest[1], orsApiKey, routingPreference,
+    );
+
+    if (routeResult.$1 == null) return;
+
+    routeCoords = routeResult.$1;
+    routeSteps = routeResult.$2;
+    await _drawRouteOnMap(routeCoords);
+    suggestions.clear();
     _onRouteChanged();
   }
 
@@ -1042,9 +1072,7 @@ class AppSearchController {
         null,
         null,
       );
-      if (cam != null) {
-        await _map.setCamera(cam);
-      }
-    } catch (_) {}
+      await _map.setCamera(cam);
+        } catch (_) {}
   }
 }

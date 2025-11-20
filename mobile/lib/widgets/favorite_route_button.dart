@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../firebase_auth_service.dart';
-import '../theme_controller.dart';
 
 class FavoriteRouteButton extends StatefulWidget {
   final List<dynamic> routeCoords;
@@ -73,6 +72,8 @@ class _FavoriteRouteButtonState extends State<FavoriteRouteButton> {
     final endLat = end[1];
     final endLon = end[0];
 
+    final messenger = ScaffoldMessenger.of(context);
+
     if (!isSaved) {
       /// --- SAVE ROUTE ---
       final doc = await FirebaseFirestore.instance
@@ -94,8 +95,8 @@ class _FavoriteRouteButtonState extends State<FavoriteRouteButton> {
         savedDocId = doc.id;
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Route saved to favorites!")),
+      messenger.showSnackBar(
+        const SnackBar(content: Text("Route saved to favorites!")),
       );
     } else {
       /// --- REMOVE ROUTE ---
@@ -112,8 +113,8 @@ class _FavoriteRouteButtonState extends State<FavoriteRouteButton> {
           savedDocId = null;
         });
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Route removed from favorites")),
+        messenger.showSnackBar(
+          const SnackBar(content: Text("Route removed from favorites")),
         );
       }
     }

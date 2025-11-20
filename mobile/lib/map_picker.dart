@@ -115,49 +115,8 @@ class _MapPickerPageState extends State<MapPickerPage> {
     } catch (_) {}
   }
 
-  // Future<Map<String, double>?> _selectCenter() async {
-  //   // Try polling the camera state for a short duration until we get a valid center.
-  //   const int maxAttempts = 15;
-  //   const Duration delayBetween = Duration(milliseconds: 200);
-  //   for (int attempt = 0; attempt < maxAttempts; attempt++) {
-  //     try {
-  //       final camState = await _mapController?.getCameraState();
-  //       final center = camState?.center;
-  //       if (center != null) {
-  //         try {
-  //           final dyn = center as dynamic;
-  //           double? lat;
-  //           double? lon;
-  //           try {
-  //             lat = (dyn.latitude ?? dyn.lat) as double?;
-  //             lon = (dyn.longitude ?? dyn.lon) as double?;
-  //           } catch (_) {}
-  //           if (lat == null || lon == null) {
-  //             try {
-  //               final a0 = dyn[0];
-  //               final a1 = dyn[1];
-  //               if (a0 != null && a1 != null) {
-  //                 final v0 = (a0 as num).toDouble();
-  //                 final v1 = (a1 as num).toDouble();
-  //                 if (v0.abs() > 90) {
-  //                   lon = v0;
-  //                   lat = v1;
-  //                 } else {
-  //                   lat = v0;
-  //                   lon = v1;
-  //                 }
-  //               }
-  //             } catch (_) {}
-  //           }
-  //           if (lat != null && lon != null) return {'lat': lat, 'lon': lon};
-  //         } catch (_) {}
-  //       }
-  //     } catch (_) {}
-  //     // wait a bit and retry
-  //     await Future.delayed(delayBetween);
-  //   }
-  //   return null;
-  // }
+  // Previous, more complex headless camera polling implementation removed.
+  // The simpler _selectCenter() implementation below is used instead.
   Future<Map<String, double>?> _selectCenter() async {
     if (_mapController == null) return null;
 
@@ -201,16 +160,18 @@ class _MapPickerPageState extends State<MapPickerPage> {
         onPressed: !_mapReady || _isSelecting
             ? null
             : () async {
+                final messenger = ScaffoldMessenger.of(context);
+                final navigator = Navigator.of(context);
                 setState(() => _isSelecting = true);
                 final picked = await _selectCenter();
                 setState(() => _isSelecting = false);
                 if (picked == null) {
                   if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not read map center')));
+                  messenger.showSnackBar(const SnackBar(content: Text('Could not read map center')));
                   return;
                 }
                 if (!mounted) return;
-                Navigator.of(context).pop(picked);
+                navigator.pop(picked);
               },
         label: _isSelecting ? const SizedBox(height: 16, width: 100, child: Center(child: CircularProgressIndicator())) : const Text('Select this spot'),
         icon: _isSelecting ? const SizedBox.shrink() : const Icon(Icons.check),

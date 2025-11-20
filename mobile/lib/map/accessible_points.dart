@@ -5,7 +5,37 @@
 
 import 'dart:convert';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show kDebugMode, compute;
 
+/// Top-level helper for parsing GeoJSON in an isolate.
+List<Map<String, dynamic>> _parseAccessiblePoints(String jsonString) {
+  final data = json.decode(jsonString) as Map<String, dynamic>;
+  final features = (data['features'] as List<dynamic>? ?? []);
+  final out = <Map<String, dynamic>>[];
+  for (final fRaw in features) {
+    final feature = fRaw as Map<String, dynamic>;
+    final geometry = feature['geometry'] as Map<String, dynamic>?;
+    if (geometry?['type'] == 'Point') {
+      final coords = geometry!['coordinates'] as List<dynamic>?;
+      if (coords != null && coords.length >= 2) {
+        final lon = (coords[0] as num).toDouble();
+        final lat = (coords[1] as num).toDouble();
+        final properties = feature['properties'] as Map<String, dynamic>?;
+        final name = properties?['name'] as String?;
+        if (name != null && name.isNotEmpty) {
+          out.add({
+            'name': name,
+            'lon': lon,
+            'lat': lat,
+            'id': feature['id'],
+            'properties': properties,
+          });
+        }
+      }
+    }
+  }
+  return out;
+}
 /// Represents an accessible entrance point
 class AccessiblePoint {
   final String name;
@@ -56,48 +86,26 @@ class AccessiblePoints {
     try {
       final jsonString =
           await rootBundle.loadString('assets/Engineering_Way_Buildings.geojson');
-      
-      final data = json.decode(jsonString) as Map<String, dynamic>;
-      final features = (data['features'] as List<dynamic>? ?? [])
-          .cast<Map<String, dynamic>>();
+      // Parse in an isolate to avoid blocking the UI thread
+      final parsed = await compute(_parseAccessiblePoints, jsonString);
 
-      _points = [];
-
-      for (final feature in features) {
-        final geometry = feature['geometry'] as Map<String, dynamic>?;
-        
-        // Only process Point features (accessible entrances)
-        if (geometry?['type'] == 'Point') {
-          final coords = geometry!['coordinates'] as List<dynamic>?;
-          if (coords != null && coords.length >= 2) {
-            final lon = (coords[0] as num).toDouble();
-            final lat = (coords[1] as num).toDouble();
-            
-            final properties = feature['properties'] as Map<String, dynamic>?;
-            final name = properties?['name'] as String?;
-            
-            // Only add points that have a name
-            if (name != null && name.isNotEmpty) {
-              final id = feature['id'] as String?;
-              _points!.add(AccessiblePoint(
-                name: name,
-                lon: lon,
-                lat: lat,
-                id: id,
-                properties: properties,
-              ));
-            }
-          }
-        }
-      }
+      _points = parsed.map((m) => AccessiblePoint(
+            name: m['name'] as String,
+            lon: (m['lon'] as num).toDouble(),
+            lat: (m['lat'] as num).toDouble(),
+            id: m['id'] as String?,
+            properties: (m['properties'] as Map<String, dynamic>?) ,
+          )).toList();
 
       _loaded = true;
     } catch (e) {
-      print('Error loading accessible points: $e');
+      if (kDebugMode) print('Error loading accessible points: $e');
       _points = [];
       _loaded = true;
     }
   }
+
+ 
 
   /// Get all loaded points
   static List<AccessiblePoint> getPoints() {

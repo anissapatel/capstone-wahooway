@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -21,7 +20,6 @@ import '../widgets/wahoo_logo.dart';
 
 
 import 'alerts_controller.dart';
-import 'map_utils.dart';
 import 'search_controller.dart' as appsearch;
 
 class MapScreen extends StatefulWidget {
@@ -193,31 +191,29 @@ class _MapScreenState extends State<MapScreen> {
                 }).toList();
 
                 // -------------------------------------
-                // 2️⃣ Load into your search controller
+                // Use current device location as route start and compute a fresh
+                // route to the saved route's destination. Fall back to showing
+                // the saved polyline if routing fails.
                 // -------------------------------------
-                _search.routeCoords = stored;
-                _search.routeSteps = []; // or null
+                final dest = stored.last; // [lon, lat]
+                bool routed = false;
+                try {
+                  await _search.clearRoute();
+                  await _search.loadRouteFromCurrentTo(dest);
+                  routed = _search.routeCoords != null;
+                } catch (_) {
+                  routed = false;
+                }
 
-                // -------------------------------------
-                // 3️⃣ Draw route polyline on the map
-                // -------------------------------------
-                await _search.clearRoute();
-                await _search.loadSavedRoute(stored);
+                if (!routed) {
+                  // fallback: show saved route as-is
+                  _search.routeCoords = stored;
+                  _search.routeSteps = [];
+                  await _search.clearRoute();
+                  await _search.loadSavedRoute(stored);
+                }
 
                 setState(() {});
-
-                // -------------------------------------
-                // 4️⃣ Move camera to starting point
-                // -------------------------------------
-                final first = stored.first;
-                _map?.setCamera(
-                  mapbox.CameraOptions(
-                    center: mapbox.Point(
-                      coordinates: mapbox.Position(first[0], first[1]),
-                    ),
-                    zoom: 16.0,
-                  ),
-                );
               }
             },
           ),
@@ -278,12 +274,12 @@ class _MapScreenState extends State<MapScreen> {
                     : "Saved Route",
               ),
             ),
-          // --- TRANSPARENT LOGO (TOP RIGHT) ---
+          // --- TRANSPARENT LOGO (BOTTOM LEFT) ---
           Positioned(
-            top: 18,
-            right: 18,
+            left: 18,
+            bottom: 90,
             child: Opacity(
-              opacity: 0.65,
+              opacity: 0.7,
               child: SizedBox(
                 height: 48,
                 child: WahooLogo(height: 48),
@@ -364,6 +360,9 @@ class _MapScreenState extends State<MapScreen> {
         accuracy: geolocator.LocationAccuracy.best,
         distanceFilter: 3,
       );
+      // Ensure we don't create duplicate subscriptions if the map is recreated
+      await Future<void>.value();
+      _posSub?.cancel();
       _posSub = geolocator.Geolocator.getPositionStream(locationSettings: settings)
           .listen((pos) {
         _latestPos = pos;
@@ -444,7 +443,7 @@ class _MapScreenState extends State<MapScreen> {
         .contains(uid);
 
     final ts = meta['reportedDate'] as Timestamp?;
-    final when = ts != null ? ts.toDate() : null;
+    final when = ts?.toDate();
     final whenStr = when != null
         ? '${when.year}-${when.month.toString().padLeft(2, '0')}-${when.day.toString().padLeft(2, '0')}'
         : 'N/A';
@@ -524,27 +523,6 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   // ---------------- misc ----------------
-  Future<void> _logout() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Log out'),
-        content: const Text('Are you sure you want to log out?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Log out')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-
-    await FirebaseAuthService.signOut();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('loggedIn', false);
-    if (!mounted) return;
-    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
-  }
-
   void _snack(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));

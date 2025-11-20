@@ -5,6 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import 'firebase_auth_service.dart';
+import 'map/alerts_controller.dart' as alerts_ctl;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'map.dart';
 import 'profile_page.dart';
 import 'widgets/taskbar.dart';
@@ -28,6 +30,7 @@ class _AlertsPageState extends State<AlertsPage> {
 
   double? _pickedLat;
   double? _pickedLon;
+  double _alertIconSize = 1.0;
 
   // ---- de-dupe tuning ----
   static const double _dupRadiusMeters = 5.0;       // distance threshold
@@ -47,6 +50,19 @@ class _AlertsPageState extends State<AlertsPage> {
     _descController.dispose();
     _locationController.dispose();
     super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAlertIconSize();
+  }
+
+  Future<void> _loadAlertIconSize() async {
+    final prefs = await SharedPreferences.getInstance();
+    final v = prefs.getDouble('alerts_icon_size') ?? 1.0;
+    if (!mounted) return;
+    setState(() => _alertIconSize = v);
   }
 
   Future<void> _pickDate() async {
@@ -266,6 +282,30 @@ class _AlertsPageState extends State<AlertsPage> {
                       ? const CircularProgressIndicator(strokeWidth: 2)
                       : const Text('Submit Alert'),
                 ),
+              ),
+            ], // <-- closes children of Column
+          ),
+        ),
+      ),
+      bottomSheet: Container(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 16, right: 16, bottom: 56), // 56 for nav bar height
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Alert marker size on map'),
+              Slider(
+                value: _alertIconSize,
+                min: 0.5,
+                max: 2.0,
+                divisions: 15,
+                label: _alertIconSize.toStringAsFixed(2),
+                onChanged: (v) async {
+                  setState(() => _alertIconSize = v);
+                  await alerts_ctl.AlertsSettings.setGlobalIconSize(v);
+                },
               ),
             ],
           ),

@@ -8,16 +8,18 @@ class FavoritesPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text("Favorite Routes"),
+        title: const Text("Favorite Locations"),
       ),
       body: StreamBuilder(
         stream: FavoritesService.getFavoriteRoutes(),
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting)
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
+          }
 
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty)
-            return const Center(child: Text("No favorite routes yet"));
+          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+            return const Center(child: Text("No favorite locations yet"));
+          }
 
           final docs = snapshot.data!.docs;
 
@@ -26,21 +28,17 @@ class FavoritesPage extends StatelessWidget {
             separatorBuilder: (_, __) => Divider(height: 1),
             itemBuilder: (context, i) {
               final data = docs[i].data();
-              final routeName = data["name"] ?? "Unnamed Route";
+              final locationName = data["name"] ?? "Unnamed Location";
 
               return ListTile(
-                title: Text(routeName),
-                subtitle: Text(
-                  "Start: ${data['start']['lat']}, ${data['start']['lon']}\n"
-                  "End:   ${data['end']['lat']}, ${data['end']['lon']}"
-                ),
+                title: Text(locationName),
                 trailing: IconButton(
                   icon: const Icon(Icons.delete, color: Colors.red),
                   onPressed: () =>
                       FavoritesService.deleteFavorite(docs[i].id),
                 ),
                 onTap: () {
-                  Navigator.pop(context, data); // Return selected route
+                  Navigator.pop(context, data); // Return selected location
                 },
               );
             },
