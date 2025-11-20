@@ -1,14 +1,7 @@
-// lib/user_store.dart
-class UserStore {
-  static final Map<String, String> _users = {};
+// user_store.dart — file intentionally cleared
+// This file was previously a small in-memory test store and is not used
+// anywhere in the app. Keeping this placeholder avoids accidental
+// import resolution errors during incremental edits. Remove the file
+// entirely if you want it gone from the repo.
 
-  static bool register(String email, String password) {
-    if (_users.containsKey(email)) return false; // already exists
-    _users[email] = password;
-    return true;
-  }
-
-  static bool login(String email, String password) {
-    return _users[email] == password;
-  }
-}
+// ...removed unused test store...

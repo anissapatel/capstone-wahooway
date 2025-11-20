@@ -30,6 +30,10 @@ android {
 }
 flutter { source = "../.." }
 
+dependencies {
+    // Provide Material Components so Theme.MaterialComponents parents are available
+    implementation("com.google.android.material:material:1.8.0")
+}
 
 // Copy the built debug APK to the path Flutter expects (project-root/build)
 val copyDebugApkToFlutter by tasks.register<org.gradle.api.tasks.Copy>("copyDebugApkToFlutter") {

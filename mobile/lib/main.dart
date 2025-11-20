@@ -8,7 +8,7 @@ import 'login_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,12 +21,13 @@ Future<void> main() async {
     );
   } catch (e, st) {
     firebaseConfigured = false;
-    print('⚠️ Firebase initialization failed: $e');
-    print(st);
+    if (kDebugMode) {
+      print('⚠️ Firebase initialization failed: $e');
+      print(st);
+    }
   }
 
   final prefs = await SharedPreferences.getInstance();
-  await prefs.setBool('loggedIn', false);
   final loggedIn = prefs.getBool('loggedIn') ?? false;
 
   runApp(
@@ -61,7 +62,7 @@ class MyApp extends StatelessWidget {
     const uvaBlue = Color(0xFF232D4B); // UVA Blue
     const uvaBlue25 = Color(0xFFC8CBD2); // UVA Blue 25%
     const uvaOrange = Color(0xFFE57200); // UVA Orange
-    const uvaOrange25 = Color(0xFFF9DCBF); // UVA Orange 25%
+    // const uvaOrange25 = Color(0xFFF9DCBF); // UVA Orange 25% (unused)
 
     final scheme = ColorScheme.fromSeed(seedColor: uvaBlue).copyWith(
       secondary: uvaOrange,
@@ -110,7 +111,6 @@ class MyApp extends StatelessWidget {
           primary: uvaOrange,
           secondary: uvaBlue,
           surface: const Color(0xFF121212),
-          background: const Color(0xFF121212),
         ),
         useMaterial3: true,
         brightness: Brightness.dark,

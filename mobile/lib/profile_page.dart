@@ -106,9 +106,7 @@ class _ProfilePageState extends State<ProfilePage> {
     }
     
     // Ensure routingPreference is set (default to wheelchair)
-    if (_routingPreference == null) {
-      _routingPreference = 'wheelchair';
-    }
+    _routingPreference ??= 'wheelchair';
 
     if (mounted) {
       setState(() => _loading = false);
@@ -203,11 +201,13 @@ class _ProfilePageState extends State<ProfilePage> {
               if (!formKey.currentState!.validate()) return;
 
               setStateDialog(() => submitting = true);
+              final messenger = ScaffoldMessenger.of(outerCtx);
+              final navigator = Navigator.of(outerCtx);
               try {
                 final user = FirebaseAuth.instance.currentUser;
                 if (user == null) {
-                  Navigator.of(ctx).pop();
-                  ScaffoldMessenger.of(outerCtx).showSnackBar(
+                  navigator.pop();
+                  messenger.showSnackBar(
                     const SnackBar(content: Text('You are not signed in.')),
                   );
                   return;
@@ -217,8 +217,8 @@ class _ProfilePageState extends State<ProfilePage> {
                 await user.updatePassword(newPassword);
 
                 if (!mounted) return;
-                Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(outerCtx).showSnackBar(
+                navigator.pop();
+                messenger.showSnackBar(
                   const SnackBar(content: Text('Password updated ✅')),
                 );
               } on FirebaseAuthException catch (e) {
@@ -230,12 +230,12 @@ class _ProfilePageState extends State<ProfilePage> {
                       'For security, please log out and log back in, then try again.';
                 }
                 setStateDialog(() => submitting = false);
-                ScaffoldMessenger.of(outerCtx).showSnackBar(
+                messenger.showSnackBar(
                   SnackBar(content: Text(msg)),
                 );
               } catch (e) {
                 setStateDialog(() => submitting = false);
-                ScaffoldMessenger.of(outerCtx).showSnackBar(
+                messenger.showSnackBar(
                   SnackBar(content: Text('Error: $e')),
                 );
               }
@@ -454,7 +454,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
                   // Routing preference
                   DropdownButtonFormField<String>(
-                    value: _routingPreference ?? 'wheelchair',
+                    initialValue: _routingPreference ?? 'wheelchair',
                     decoration: const InputDecoration(
                       labelText: 'Routing preference',
                       prefixIcon: Icon(Icons.route),

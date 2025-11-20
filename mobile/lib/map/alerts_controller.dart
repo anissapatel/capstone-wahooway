@@ -4,6 +4,24 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 
 import 'map_utils.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// Broadcast stream for global alert icon size changes
+class AlertsSettings {
+  static final StreamController<double> _iconSizeCtl = StreamController<double>.broadcast();
+  static Stream<double> get iconSizeStream => _iconSizeCtl.stream;
+
+  static Future<void> setGlobalIconSize(double size) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble('alerts_icon_size', size);
+    _iconSizeCtl.add(size);
+  }
+
+  static Future<double> loadGlobalIconSize() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getDouble('alerts_icon_size') ?? 1.0;
+  }
+}
 
 typedef ShowDetails = void Function(String docId, Map<String, dynamic> meta);
 
@@ -15,6 +33,8 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
 
   mapbox.MapboxMap? _map;
   mapbox.PointAnnotationManager? _manager;
+  double _iconScale = 1.0;
+  StreamSubscription<double>? _iconSub;
 
   // ids/metas
   final _annIdToDoc = <String, String>{};
@@ -28,6 +48,15 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
     _manager = await _map!.annotations.createPointAnnotationManager();
     // 2.12.0 supports add*, but not remove*
     _manager?.addOnPointAnnotationClickListener(this);
+    // load persisted icon size and subscribe to changes
+    try {
+      _iconScale = await AlertsSettings.loadGlobalIconSize();
+    } catch (_) {}
+    _iconSub = AlertsSettings.iconSizeStream.listen((s) async {
+      try {
+        await _onIconSizeChanged(s);
+      } catch (_) {}
+    });
     _watchAlerts();
   }
 
@@ -50,6 +79,9 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
 
     _manager = null;
     _map = null;
+    try {
+      await _iconSub?.cancel();
+    } catch (_) {}
   }
 
   Map<String, dynamic>? metaFor(String docId) => _meta[docId];
@@ -145,13 +177,37 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
     final opts = mapbox.PointAnnotationOptions(
       geometry: mapbox.Point(coordinates: mapbox.Position(lon, lat)),
       image: bytes,
-      iconSize: 1.0,
+      iconSize: _iconScale,
     );
 
     final ann = await _manager!.create(opts);
-    if (ann != null) {
-      _docToAnn[docId] = ann;
-      _annIdToDoc[ann.id] = docId; // ids are String in 2.12.0
+    _docToAnn[docId] = ann;
+    _annIdToDoc[ann.id] = docId; // ids are String in 2.12.0
+    }
+
+  Future<void> _onIconSizeChanged(double size) async {
+    if (_manager == null) return;
+    _iconScale = size;
+    // Recreate all annotations with new size
+    final ids = _docToAnn.keys.toList();
+    for (final id in ids) {
+      final ann = _docToAnn[id];
+      try {
+        if (ann != null) await _manager?.delete(ann);
+      } catch (_) {}
+      _docToAnn.remove(id);
+      _annIdToDoc.removeWhere((k, v) => v == id);
+    }
+
+    // Re-add from metadata
+    for (final entry in _meta.entries) {
+      final d = entry.value;
+      final lat = (d['lat'] as num?)?.toDouble();
+      final lon = (d['lon'] as num?)?.toDouble();
+      if (lat == null || lon == null) continue;
+      try {
+        await _ensureMarker(entry.key, lat, lon);
+      } catch (_) {}
     }
   }
 

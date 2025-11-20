@@ -11,6 +11,62 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show kDebugMode, compute;
+
+/// Top-level parser for avoidance GeoJSON to run in an isolate via `compute()`.
+List<Map<String, dynamic>> _parseAvoidanceZones(String jsonString) {
+  final out = <Map<String, dynamic>>[];
+  try {
+    String trimmed = jsonString.trim();
+
+    bool isFeatureCollection = trimmed.startsWith('{"type":"FeatureCollection') ||
+        trimmed.startsWith('{\n  "features"') ||
+        trimmed.startsWith('{\n "features"') ||
+        (trimmed.startsWith('{') && trimmed.contains('"features"'));
+
+    if (!isFeatureCollection && trimmed.contains('\n') && trimmed.split('\n').length > 1) {
+      final lines = jsonString.split('\n').where((line) => line.trim().isNotEmpty).toList();
+      for (final line in lines) {
+        try {
+          String cleanLine = line.trim();
+          final citeIndex = cleanLine.indexOf(' [cite:');
+          if (citeIndex >= 0) {
+            cleanLine = cleanLine.substring(0, citeIndex);
+          }
+          final feature = json.decode(cleanLine) as Map<String, dynamic>;
+          final geometry = feature['geometry'] as Map<String, dynamic>?;
+          final properties = feature['properties'] as Map<String, dynamic>?;
+          if (geometry?['type'] == 'LineString') {
+            final coords = (geometry['coordinates'] as List<dynamic>? ?? []).map((c) {
+              final list = (c as List<dynamic>);
+              return [(list[0] as num).toDouble(), (list[1] as num).toDouble()];
+            }).toList();
+            out.add({'coordinates': coords, 'id': feature['id'], 'properties': properties});
+          }
+        } catch (_) {
+          continue;
+        }
+      }
+    } else {
+      final data = json.decode(jsonString) as Map<String, dynamic>;
+      final features = (data['features'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
+      for (final feature in features) {
+        final geometry = feature['geometry'] as Map<String, dynamic>?;
+        final properties = feature['properties'] as Map<String, dynamic>?;
+        if (geometry?['type'] == 'LineString') {
+          final coords = (geometry['coordinates'] as List<dynamic>? ?? []).map((c) {
+            final list = (c as List<dynamic>);
+            return [(list[0] as num).toDouble(), (list[1] as num).toDouble()];
+          }).toList();
+          out.add({'coordinates': coords, 'id': feature['id'], 'properties': properties});
+        }
+      }
+    }
+  } catch (_) {
+    // Return whatever we have on error
+  }
+  return out;
+}
 
 /// Represents a LineString from the avoidance zone GeoJSON
 class AvoidanceLineString {
@@ -440,53 +496,17 @@ class RouteAvoidance {
     try {
       final jsonString =
           await rootBundle.loadString('assets/Zone_Avoidance_Map.geojson');
-      
-      // Check if file is NDJSON (newline-delimited) or regular JSON
-      String trimmed = jsonString.trim();
-      
-      // Try to detect format: FeatureCollection starts with {"type":"FeatureCollection" or {"features"
-      bool isFeatureCollection = trimmed.startsWith('{"type":"FeatureCollection') ||
-                                 trimmed.startsWith('{\n  "features"') ||
-                                 trimmed.startsWith('{\n "features"') ||
-                                 (trimmed.startsWith('{') && trimmed.contains('"features"'));
-      
-      if (!isFeatureCollection && trimmed.contains('\n') && trimmed.split('\n').length > 1) {
-        // Likely NDJSON format (one JSON object per line)
-        final lines = jsonString.split('\n').where((line) => line.trim().isNotEmpty).toList();
-        _avoidanceLineStrings = [];
-        
-        for (final line in lines) {
-          try {
-            // Strip citation annotations like [cite: 1, 2, 3, 4] if present
-            String cleanLine = line.trim();
-            final citeIndex = cleanLine.indexOf(' [cite:');
-            if (citeIndex >= 0) {
-              cleanLine = cleanLine.substring(0, citeIndex);
-            }
-            
-            final feature = json.decode(cleanLine) as Map<String, dynamic>;
-            _processFeature(feature);
-          } catch (e) {
-            // Skip invalid lines
-            continue;
-          }
-        }
-      } else {
-        // Regular JSON format (FeatureCollection)
-        final data = json.decode(jsonString) as Map<String, dynamic>;
-        final features = (data['features'] as List<dynamic>? ?? [])
-            .cast<Map<String, dynamic>>();
-        
-        _avoidanceLineStrings = [];
-        for (final feature in features) {
-          _processFeature(feature);
-        }
-      }
+      // Parse avoidance zones in an isolate to avoid blocking the UI
+      final parsed = await compute(_parseAvoidanceZones, jsonString);
+      _avoidanceLineStrings = parsed.map((m) {
+        final coords = (m['coordinates'] as List<dynamic>).cast<List<double>>();
+        return AvoidanceLineString(coordinates: coords, id: m['id'] as String?, properties: (m['properties'] as Map<String, dynamic>?));
+      }).toList();
       
       _loaded = true;
-      print('Loaded ${_avoidanceLineStrings?.length ?? 0} invalid LineStrings (isValid: false)');
+      if (kDebugMode) print('Loaded ${_avoidanceLineStrings?.length ?? 0} invalid LineStrings (isValid: false)');
     } catch (e) {
-      print('Error loading avoidance zones: $e');
+      if (kDebugMode) print('Error loading avoidance zones: $e');
       _avoidanceLineStrings = [];
       _loaded = true;
     }
@@ -547,14 +567,14 @@ class RouteAvoidance {
           // Double-check isValid is false before adding
           if (!lineString.isValid) {
             _avoidanceLineStrings!.add(lineString);
-            print('✅ Loaded LineString with isValid: false (id: ${id ?? 'no id'}, coords: ${lineStringCoords.length})');
+            if (kDebugMode) print('✅ Loaded LineString with isValid: false (id: ${id ?? 'no id'}, coords: ${lineStringCoords.length})');
           } else {
-            print('⚠️ LineString was marked shouldAvoid but isValid check returned true');
+            if (kDebugMode) print('⚠️ LineString was marked shouldAvoid but isValid check returned true');
           }
         }
       } else {
         // Debug: log LineStrings that are skipped
-        print('⏭️ Skipped LineString - isValid: $isValid, excludeRouting: $excludeRouting');
+        if (kDebugMode) print('⏭️ Skipped LineString - isValid: $isValid, excludeRouting: $excludeRouting');
       }
     }
   }
@@ -571,12 +591,12 @@ class RouteAvoidance {
   static List<AvoidanceLineString> findIntersectingLineStrings(
       List<List<double>> routeCoords) {
     if (!_loaded || _avoidanceLineStrings == null) {
-      print('⚠️ Avoidance zones not loaded yet');
+      if (kDebugMode) print('⚠️ Avoidance zones not loaded yet');
       return [];
     }
 
     if (_avoidanceLineStrings!.isEmpty) {
-      print('⚠️ No avoidance LineStrings loaded');
+      if (kDebugMode) print('⚠️ No avoidance LineStrings loaded');
       return [];
     }
 
@@ -586,7 +606,7 @@ class RouteAvoidance {
       if (!lineString.isValid) {
         final intersects = lineString.intersectsRoute(routeCoords);
         if (intersects) {
-          print('🔴 Route intersects LineString (id: ${lineString.id ?? 'no id'})');
+          if (kDebugMode) print('🔴 Route intersects LineString (id: ${lineString.id ?? 'no id'})');
           intersecting.add(lineString);
         }
       }
@@ -664,12 +684,7 @@ class RouteAvoidance {
       final totalOffsetMeters = offsetMeters + (obstacleSizeMeters / 2);
       final offsetDegrees = totalOffsetMeters / 111000.0;
       
-      // Calculate distance from obstacle center to route line
-      final centerToRouteDist = _pointToLineDistance(
-          center.$1, center.$2, startLon, startLat, destLon, destLat);
-      
-      // Determine which side of route the obstacle is on
-      final side = _pointSideOfLine(center.$1, center.$2, startLon, startLat, destLon, destLat);
+        // (removed unused center-to-route distance and side calculations)
       
       // Create waypoint offset perpendicular to route
       final offsetLat = offsetDegrees * math.cos(perpAngle);
