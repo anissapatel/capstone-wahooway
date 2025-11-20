@@ -130,6 +130,7 @@ class _LoginPageState extends State<LoginPage> {
       body: LayoutBuilder(
         builder: (context, constraints) {
           return SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
             padding: const EdgeInsets.all(40),
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: constraints.maxHeight),

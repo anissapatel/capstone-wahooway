@@ -25,9 +25,7 @@ class _ProfilePageState extends State<ProfilePage> {
   final _fullNameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
-  final _birthdayCtrl = TextEditingController(); // read-only (yyyy-mm-dd)
 
-  DateTime? _birthday;
   String? _routingPreference;
   String? _photoUrl;
 
@@ -83,17 +81,6 @@ class _ProfilePageState extends State<ProfilePage> {
 
         // routing preference (default to wheelchair if not set)
         _routingPreference = data['routingPreference'] as String? ?? 'wheelchair';
-
-        // birthday
-        final bday = data['birthday'];
-        if (bday is Timestamp) {
-          _birthday = bday.toDate();
-        } else if (bday is String && bday.isNotEmpty) {
-          _birthday = DateTime.tryParse(bday);
-        }
-        if (_birthday != null) {
-          _birthdayCtrl.text = _fmtYMD(_birthday!);
-        }
       } else {
         _photoUrl = user.photoURL;
         // New user: default routing preference to wheelchair
@@ -104,7 +91,7 @@ class _ProfilePageState extends State<ProfilePage> {
       // On error, default to wheelchair
       _routingPreference = 'wheelchair';
     }
-    
+
     // Ensure routingPreference is set (default to wheelchair)
     _routingPreference ??= 'wheelchair';
 
@@ -127,7 +114,6 @@ class _ProfilePageState extends State<ProfilePage> {
     _fullNameCtrl.dispose();
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
-    _birthdayCtrl.dispose();
     super.dispose();
   }
 
@@ -152,12 +138,6 @@ class _ProfilePageState extends State<ProfilePage> {
         'photoURL': _photoUrl,
         'updatedAt': FieldValue.serverTimestamp(),
       };
-
-      if (_birthday != null) {
-        data['birthday'] = Timestamp.fromDate(_birthday!);
-      } else {
-        data['birthday'] = null;
-      }
 
       await FirebaseFirestore.instance
           .collection('users')
@@ -304,33 +284,6 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  // -------------- Pick birthday --------------
-  Future<void> _pickBirthday() async {
-    final initial = _birthday ?? DateTime(2000, 1, 1);
-    final first = DateTime(1900, 1, 1);
-    final last = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: first,
-      lastDate: last,
-      helpText: 'Select your birthday',
-    );
-    if (picked != null) {
-      setState(() {
-        _birthday = picked;
-        _birthdayCtrl.text = _fmtYMD(picked);
-      });
-    }
-  }
-
-  String _fmtYMD(DateTime d) {
-    final y = d.year.toString().padLeft(4, '0');
-    final m = d.month.toString().padLeft(2, '0');
-    final day = d.day.toString().padLeft(2, '0');
-    return '$y-$m-$day';
-  }
-
   // -------------- Logout --------------
   Future<void> _logout() async {
     final confirm = await showDialog<bool>(
@@ -377,10 +330,10 @@ class _ProfilePageState extends State<ProfilePage> {
               key: _formKey,
               child: Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 20),
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 20),
                     child: Center(
-                      child: const WahooLogo(height: 80),
+                      child: WahooLogo(height: 80),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -431,24 +384,6 @@ class _ProfilePageState extends State<ProfilePage> {
                       prefixIcon: Icon(Icons.phone),
                       border: OutlineInputBorder(),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-
-                  // Birthday
-                  TextFormField(
-                    controller: _birthdayCtrl,
-                    readOnly: true,
-                    decoration: InputDecoration(
-                      labelText: 'Birthday',
-                      prefixIcon: const Icon(Icons.cake),
-                      suffixIcon: IconButton(
-                        icon: const Icon(Icons.calendar_today),
-                        onPressed: _pickBirthday,
-                        tooltip: 'Pick a date',
-                      ),
-                      border: const OutlineInputBorder(),
-                    ),
-                    onTap: _pickBirthday,
                   ),
                   const SizedBox(height: 12),
 
