@@ -37,7 +37,7 @@ List<Map<String, dynamic>> _parseAvoidanceZones(String jsonString) {
           final geometry = feature['geometry'] as Map<String, dynamic>?;
           final properties = feature['properties'] as Map<String, dynamic>?;
           if (geometry?['type'] == 'LineString') {
-            final coords = (geometry['coordinates'] as List<dynamic>? ?? []).map((c) {
+            final coords = (geometry?['coordinates'] as List<dynamic>? ?? []).map((c) {
               final list = (c as List<dynamic>);
               return [(list[0] as num).toDouble(), (list[1] as num).toDouble()];
             }).toList();
@@ -54,7 +54,7 @@ List<Map<String, dynamic>> _parseAvoidanceZones(String jsonString) {
         final geometry = feature['geometry'] as Map<String, dynamic>?;
         final properties = feature['properties'] as Map<String, dynamic>?;
         if (geometry?['type'] == 'LineString') {
-          final coords = (geometry['coordinates'] as List<dynamic>? ?? []).map((c) {
+          final coords = (geometry?['coordinates'] as List<dynamic>? ?? []).map((c) {
             final list = (c as List<dynamic>);
             return [(list[0] as num).toDouble(), (list[1] as num).toDouble()];
           }).toList();
