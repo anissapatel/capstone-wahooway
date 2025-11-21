@@ -1055,7 +1055,8 @@ class AppSearchController {
         sourceId: _srcId,
         lineJoin: mapbox.LineJoin.ROUND,
         lineCap: mapbox.LineCap.ROUND,
-        lineColor: 0xFFFF0000,
+        // Color: orange for the "behind" path (user's traveled path)
+        lineColor: 0xFFFFA500,
         lineWidth: 4.0,
       ),
     );

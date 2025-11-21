@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
+import 'package:geolocator/geolocator.dart' as geolocator;
 
 // A small, self-contained widget that provides a "Start Route" button
 // and a simple simulated turn-by-turn progression along a provided polyline.
@@ -25,6 +26,11 @@ class RouteNavigator extends StatefulWidget {
   final mapbox.MapboxMap? mapController;
   final List<Map<String, dynamic>>? steps; // optional step-by-step instructions
   final VoidCallback onEndRoute;
+  // Optional callback provided by the parent to obtain the device's
+  // current position. When supplied, arrival detection will require the
+  // device to be within the configured threshold of the final route
+  // coordinate before declaring arrival.
+  final Future<geolocator.Position?> Function()? getCurrentPosition;
 
   const RouteNavigator({
     super.key,
@@ -32,6 +38,7 @@ class RouteNavigator extends StatefulWidget {
     this.mapController,
     this.steps,
     required this.onEndRoute,
+    this.getCurrentPosition,
   });
 
   @override
@@ -56,6 +63,22 @@ class _RouteNavigatorState extends State<RouteNavigator> {
   void initState() {
     super.initState();
     _computeTotals();
+  }
+
+  /// Check whether the device is within the arrival threshold of [destLon,destLat].
+  /// If no getter was supplied by the parent, return true to preserve
+  /// previous behavior.
+  Future<bool> _checkArrival(double destLon, double destLat) async {
+    final getter = widget.getCurrentPosition;
+    if (getter == null) return true; // fallback: previous behavior
+    try {
+      final pos = await getter();
+      if (pos == null) return false;
+      final dist = _distMeters(destLon, destLat, pos.longitude, pos.latitude);
+      return dist <= 5.0; // tightened to 5 meters
+    } catch (_) {
+      return false;
+    }
   }
 
   @override
@@ -141,7 +164,8 @@ class _RouteNavigatorState extends State<RouteNavigator> {
 
   void _endRoute() {
     _stopNavigation(paused: false);
-  //  _removeNavigatorSourcesAndLayers();
+    // Ensure navigator visuals (puck + remaining route) are removed
+    _removeNavigatorSourcesAndLayers();
     widget.onEndRoute();
   }
 
@@ -175,35 +199,53 @@ class _RouteNavigatorState extends State<RouteNavigator> {
         ]
       };
 
-      // remove existing puck source/layer
+
+      // Ensure puck layer exists. We create the layer once and then update
+      // only the source data each tick to avoid visual flicker from
+      // repeatedly removing/adding layers.
       try {
-        if (await mc.style.styleLayerExists(_puckLayerId) == true) {
-          await mc.style.removeStyleLayer(_puckLayerId);
-        }
-      } catch (_) {}
-      try {
-        if (await mc.style.styleSourceExists(_puckSourceId) == true) {
-          await mc.style.removeStyleSource(_puckSourceId);
+        if (await mc.style.styleLayerExists(_puckLayerId) != true) {
+          // Add source then layer
+          if (await mc.style.styleSourceExists(_puckSourceId) == true) {
+            try { await mc.style.removeStyleSource(_puckSourceId); } catch (_) {}
+          }
+          await mc.style.addSource(mapbox.GeoJsonSource(id: _puckSourceId, data: jsonEncode(puckGeo)));
+          await mc.style.addLayer(mapbox.CircleLayer(id: _puckLayerId, sourceId: _puckSourceId, circleRadius: 6.0, circleColor: 0xFF0000FF));
+        } else {
+          // Update source by removing and re-adding source only (keep layer)
+          try {
+            if (await mc.style.styleSourceExists(_puckSourceId) == true) {
+              await mc.style.removeStyleSource(_puckSourceId);
+            }
+          } catch (_) {}
+          await mc.style.addSource(mapbox.GeoJsonSource(id: _puckSourceId, data: jsonEncode(puckGeo)));
         }
       } catch (_) {}
 
-      await mc.style.addSource(mapbox.GeoJsonSource(id: _puckSourceId, data: jsonEncode(puckGeo)));
-      await mc.style.addLayer(mapbox.CircleLayer(id: _puckLayerId, sourceId: _puckSourceId, circleRadius: 6.0, circleColor: 0xFF0000FF));
 
-      // remove existing remaining route source/layer
+      // Ensure remaining-route layer exists. Create layer once and then
+      // update just the source data each tick to keep rendering stable.
       try {
-        if (await mc.style.styleLayerExists(_remainingLayerId) == true) {
-          await mc.style.removeStyleLayer(_remainingLayerId);
+        if (await mc.style.styleLayerExists(_remainingLayerId) != true) {
+          if (await mc.style.styleSourceExists(_remainingSrcId) == true) {
+            try { await mc.style.removeStyleSource(_remainingSrcId); } catch (_) {}
+          }
+          await mc.style.addSource(mapbox.GeoJsonSource(id: _remainingSrcId, data: jsonEncode(remGeo)));
+          await mc.style.addLayer(mapbox.LineLayer(
+            id: _remainingLayerId,
+            sourceId: _remainingSrcId,
+            lineColor: 0xFF007AFF,
+            lineWidth: 5.0,
+          ));
+        } else {
+          try {
+            if (await mc.style.styleSourceExists(_remainingSrcId) == true) {
+              await mc.style.removeStyleSource(_remainingSrcId);
+            }
+          } catch (_) {}
+          await mc.style.addSource(mapbox.GeoJsonSource(id: _remainingSrcId, data: jsonEncode(remGeo)));
         }
       } catch (_) {}
-      try {
-        if (await mc.style.styleSourceExists(_remainingSrcId) == true) {
-          await mc.style.removeStyleSource(_remainingSrcId);
-        }
-      } catch (_) {}
-
-      await mc.style.addSource(mapbox.GeoJsonSource(id: _remainingSrcId, data: jsonEncode(remGeo)));
-      await mc.style.addLayer(mapbox.LineLayer(id: _remainingLayerId, sourceId: _remainingSrcId, lineColor: 0xFF00AAFF, lineWidth: 5.0));
     } catch (_) {}
   }
 
@@ -235,14 +277,25 @@ class _RouteNavigatorState extends State<RouteNavigator> {
   void _onTick() async {
     if (!mounted) return;
     final coords = widget.routeCoords;
-    if (_index >= coords.length - 1) {
-      _tickTimer?.cancel();
-      _navigating = false;
-      _status = 'Arrived';
-      _remainingMeters = 0.0;
-      _eta = Duration.zero;
-      setState(() {});
-      return;
+    final lastIdx = coords.length - 1;
+    if (_index >= lastIdx) {
+      // We're at (or past) the final coordinate — require device proximity
+      // (5 meters) before declaring arrival if a position getter was
+      // supplied. If no getter is provided, fall back to previous behavior.
+      final dest = coords.last;
+      final shouldArrive = await _checkArrival(dest[0], dest[1]);
+      if (shouldArrive) {
+        _tickTimer?.cancel();
+        _navigating = false;
+        _status = 'Arrived';
+        _remainingMeters = 0.0;
+        _eta = Duration.zero;
+        setState(() {});
+        return;
+      }
+      // Not within proximity yet — step back to the previous segment so we
+      // can continue interpolating toward the final coordinate.
+      _index = math.max(0, lastIdx - 1);
     }
 
 
@@ -259,13 +312,19 @@ class _RouteNavigatorState extends State<RouteNavigator> {
       _remainingMeters = math.max(0.0, _remainingMeters - segDist);
       if (_index >= coords.length - 1) {
         await _moveCameraTo(nxt[0], nxt[1]);
-        _tickTimer?.cancel();
-        _navigating = false;
-        _status = 'Arrived';
-        _remainingMeters = 0.0;
-        _eta = Duration.zero;
-        setState(() {});
-        return;
+        // Re-check arrival using device position
+        final dest = coords.last;
+        final shouldArrive = await _checkArrival(dest[0], dest[1]);
+        if (shouldArrive) {
+          _tickTimer?.cancel();
+          _navigating = false;
+          _status = 'Arrived';
+          _remainingMeters = 0.0;
+          _eta = Duration.zero;
+          setState(() {});
+          return;
+        }
+        _index = math.max(0, coords.length - 1 - 1);
       }
     }
 
@@ -329,19 +388,29 @@ class _RouteNavigatorState extends State<RouteNavigator> {
       }
     }
     if (_status == 'Arrived' || _remainingMeters <= 0.0) {
-      return const SafeArea(
+      return SafeArea(
         child: Padding(
-          padding: EdgeInsets.only(bottom: 16.0),
+          padding: const EdgeInsets.only(bottom: 16.0),
           child: Center(
             child: Card(
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                child: Text(
-                  'You have arrived!',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'You have arrived!',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ElevatedButton(
+                      onPressed: _endRoute,
+                      child: const Text('Clear route'),
+                    ),
+                  ],
                 ),
               ),
             ),

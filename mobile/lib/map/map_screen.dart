@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -56,6 +57,26 @@ class _MapScreenState extends State<MapScreen> {
   int _lastUpdateMs = 0;
   static const _minIntervalMs = 250;
 
+  // When true, follow the user's location (auto-center). Default is false
+  // to avoid fighting the user's manual camera movements. The user can
+  // re-enable follow by pressing the center button.
+  bool _followUser = false;
+  // Indicates if we initiated a camera move programmatically (so watcher
+  // can ignore those moves).
+  bool _weAreMoving = false;
+  // Periodic watcher to detect manual user camera movements so we can
+  // disable follow when they interact with the map.
+  Timer? _cameraWatcher;
+
+  // Last camera center coordinates (used to detect manual camera moves)
+  double? _lastCamCenterLat;
+  double? _lastCamCenterLon;
+  // When true, the center button was recently pressed and should remain
+  // hidden until the user manually moves the map.
+  bool _hideCenterUntilManual = false;
+  // When set, ignore manual-move detections until this timestamp (cooldown).
+  DateTime? _centerHiddenUntil;
+
   double? _currLat, _currLon;
 
   // Alerts
@@ -88,6 +109,7 @@ class _MapScreenState extends State<MapScreen> {
     _posSub?.cancel();
     _camDebounce?.cancel();
     _alerts.detach();
+    _cameraWatcher?.cancel();
     try {
       ThemeController.instance.mode.removeListener(_onThemeChanged);
     } catch (_) {}
@@ -99,6 +121,14 @@ class _MapScreenState extends State<MapScreen> {
       final uri = _styleUrl;
       _map?.style.setStyleURI(uri);
     } catch (_) {}
+  }
+
+  /// Approximate meters between two lat/lon points (equirectangular approx).
+  double _approxMetersBetween(double lat1, double lon1, double lat2, double lon2) {
+    final dLat = (lat1 - lat2) * 111000.0;
+    final avgLat = (lat1 + lat2) / 2.0 * (math.pi / 180.0);
+    final dLon = (lon1 - lon2) * 111000.0 * math.cos(avgLat);
+    return math.sqrt(dLat * dLat + dLon * dLon);
   }
 
   @override
@@ -227,6 +257,55 @@ class _MapScreenState extends State<MapScreen> {
             cameraOptions: _initialCam,
             onMapCreated: _onMapCreated,
           ),
+          // Center-on-user button (top-center) — shown only when not following
+          // or not programmatically moving. Hide while programmatic move
+          // is in progress so the button disappears immediately on press.
+          if (!_followUser && !_weAreMoving && !_hideCenterUntilManual)
+            Positioned(
+              top: kToolbarHeight + 8,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: FilledButton.tonalIcon(
+                  icon: const Icon(Icons.my_location),
+                  label: const Text('Center'),
+                  onPressed: () async {
+                    // Center once on user location and enable continuous follow
+                    geolocator.Position? pos = _latestPos;
+                    if (pos == null) {
+                      try {
+                        pos = await geolocator.Geolocator.getCurrentPosition();
+                      } catch (_) {
+                        pos = null;
+                      }
+                    }
+                    if (pos == null) return;
+                    final cam = mapbox.CameraOptions(
+                      center: mapbox.Point(coordinates: mapbox.Position(pos.longitude, pos.latitude)),
+                      zoom: 16.5,
+                    );
+                    try {
+                      // Mark as moving and rebuild immediately so the button
+                      // hides while the camera animates. Also remember that
+                      // the center button was pressed so we keep it hidden
+                      // until the user manually interacts with the map.
+                      _weAreMoving = true;
+                      _hideCenterUntilManual = true;
+                      _centerHiddenUntil = DateTime.now().add(const Duration(milliseconds: 1000));
+                      if (mounted) setState(() {});
+                      await _map?.flyTo(cam, mapbox.MapAnimationOptions(duration: 400));
+                    } catch (_) {}
+                    await Future.delayed(const Duration(milliseconds: 300));
+                    _weAreMoving = false;
+                    // Enable continuous follow only when there is no active route
+                    if (_search.routeCoords == null || _search.routeCoords!.isEmpty) {
+                      _followUser = true;
+                    }
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ),
+            ),
           if (suggestions.isNotEmpty)
             Positioned(
               top: kToolbarHeight + 8,
@@ -256,6 +335,7 @@ class _MapScreenState extends State<MapScreen> {
                 routeCoords: routeCoords,
                 mapController: _map,
                 steps: routeSteps,
+                getCurrentPosition: () async => _latestPos,
                 onEndRoute: () async {
                   await _search.clearRoute();  // clear red polyline + state
                   setState(() {});
@@ -352,6 +432,16 @@ class _MapScreenState extends State<MapScreen> {
       await _map?.setCamera(_initialCam!);
     }
 
+    // Record the initial camera center to help detect manual moves later.
+    try {
+      final camState = await _map?.getCameraState();
+      final cen = camState?.center;
+      if (cen != null) {
+        _lastCamCenterLat = cen.coordinates.lat.toDouble();
+        _lastCamCenterLon = cen.coordinates.lng.toDouble();
+      }
+    } catch (_) {}
+
     // follow user (debounced)
     final perm = await geolocator.Geolocator.checkPermission();
     if (perm == geolocator.LocationPermission.always ||
@@ -366,12 +456,16 @@ class _MapScreenState extends State<MapScreen> {
       _posSub = geolocator.Geolocator.getPositionStream(locationSettings: settings)
           .listen((pos) {
         _latestPos = pos;
-        _camDebounce?.cancel();
-        _camDebounce = Timer(const Duration(milliseconds: 450), () {
-          final latest = _latestPos;
-          if (latest == null) return;
-          _performCameraTo(latest);
-        });
+        // Only auto-center the camera if the user has explicitly enabled follow
+        // and there is no active route (we avoid interfering during navigation).
+        if (_followUser && (_search.routeCoords == null || _search.routeCoords!.isEmpty)) {
+          _camDebounce?.cancel();
+          _camDebounce = Timer(const Duration(milliseconds: 450), () {
+            final latest = _latestPos;
+            if (latest == null) return;
+            _performCameraTo(latest);
+          });
+        }
       });
     }
 
@@ -393,9 +487,72 @@ class _MapScreenState extends State<MapScreen> {
 
     // alerts -> pins
     await _alerts.attach(map: _map!);
+
+    // Start a periodic watcher that checks the camera center and detects
+    // user-initiated moves. We use this to unfocus the search field and
+    // disable follow when the user touches/pans the map. This is a
+    // lightweight approach that doesn't rely on platform-specific map
+    // click events.
+    _cameraWatcher?.cancel();
+    _cameraWatcher = Timer.periodic(const Duration(milliseconds: 400), (_) async {
+      if (_map == null) return;
+      if (_weAreMoving) return;
+      try {
+        final cam = await _map!.getCameraState();
+        final center = cam.center;
+        final lat = center.coordinates.lat.toDouble();
+        final lon = center.coordinates.lng.toDouble();
+
+        // If we have a previously recorded camera center, detect any
+        // manual camera movement (small threshold ~2m). If detected,
+        // unfocus the search field and disable follow so we don't fight
+        // the user's interaction.
+        if (_lastCamCenterLat != null && _lastCamCenterLon != null) {
+          // Compute approximate meters between last recorded camera center
+          // and current center. Only treat as a manual move if it exceeds
+          // 10 meters to avoid flapping when small adjustments or GPS
+          // fluctuations occur.
+          final centerDriftMeters = _approxMetersBetween(lat, lon, _lastCamCenterLat!, _lastCamCenterLon!);
+          if (centerDriftMeters > 10.0) {
+            // If we're still within the post-center cooldown, ignore this
+            // movement as it may be caused by the centering animation.
+            final now = DateTime.now();
+            if (_centerHiddenUntil != null && now.isBefore(_centerHiddenUntil!)) {
+              // do not treat this as a manual move yet
+            } else {
+              try {
+                FocusScope.of(context).unfocus();
+              } catch (_) {}
+              _followUser = false;
+              // User moved the map manually — stop hiding the center button
+              // that we set when they pressed it.
+              _hideCenterUntilManual = false;
+              if (mounted) setState(() {});
+            }
+          }
+        }
+
+        _lastCamCenterLat = lat;
+        _lastCamCenterLon = lon;
+
+        // Legacy behavior: if we are following and the camera center drifts
+        // far from the user's last known position, disable follow.
+        if (_followUser) {
+          final latest = _latestPos;
+          if (latest == null) return;
+          final dist = _approxMetersBetween(lat, lon, latest.latitude, latest.longitude);
+          if (dist > 20) {
+            _followUser = false;
+            if (mounted) setState(() {});
+          }
+        }
+      } catch (_) {}
+    });
   }
 
   void _performCameraTo(geolocator.Position pos) {
+    // Do not auto-update camera while a route is active (navigation mode).
+    if (_search.routeCoords != null && _search.routeCoords!.isNotEmpty) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     final elapsed = now - _lastUpdateMs;
     if (elapsed < _minIntervalMs) {
@@ -412,13 +569,16 @@ class _MapScreenState extends State<MapScreen> {
     final cam = mapbox.CameraOptions(
       center: mapbox.Point(
           coordinates: mapbox.Position(pos.longitude, pos.latitude)),
-      zoom: _initialCam?.zoom,
+      // Do not set zoom here to avoid changing user's zoom level (and avoid
+      // jarring zoom-outs during navigation).
     );
     () async {
       try {
+        _weAreMoving = true;
         await _map?.flyTo(cam, mapbox.MapAnimationOptions(duration: 300));
       } catch (_) {}
       await Future.delayed(const Duration(milliseconds: 500));
+      _weAreMoving = false;
       _animating = false;
       if (_pending != null) {
         final p = _pending!;
