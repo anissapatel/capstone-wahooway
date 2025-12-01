@@ -43,12 +43,27 @@ val copyDebugApkToFlutter by tasks.register<org.gradle.api.tasks.Copy>("copyDebu
     rename { "app-debug.apk" }
 }
 
+// Copy the built release APK to the path Flutter expects (project-root/build)
+val copyReleaseApkToFlutter by tasks.register<org.gradle.api.tasks.Copy>("copyReleaseApkToFlutter") {
+    from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
+    // two directories up from android/app → project root
+    into(layout.projectDirectory.dir("../../build/app/outputs/flutter-apk"))
+    rename { "app-release.apk" }
+}
+
 androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         val cap = variant.name.replaceFirstChar { it.titlecase() } // Debug
         val pkgTask = "package$cap"                                // packageDebug
         tasks.matching { it.name == pkgTask }.configureEach {
             finalizedBy(copyDebugApkToFlutter)
+        }
+    }
+    onVariants(selector().withBuildType("release")) { variant ->
+        val cap = variant.name.replaceFirstChar { it.titlecase() } // Release
+        val pkgTask = "package$cap"                                // packageRelease
+        tasks.matching { it.name == pkgTask }.configureEach {
+            finalizedBy(copyReleaseApkToFlutter)
         }
     }
 }
