@@ -215,6 +215,8 @@ class _AlertsPageState extends State<AlertsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(title: const Text('Alerts')),
       body: SingleChildScrollView(
@@ -278,11 +280,39 @@ class _AlertsPageState extends State<AlertsPage> {
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: _isSubmitting ? null : _submitAlert,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isDark
+                        ? Colors.orange            // DARK MODE background
+                        : const Color(0xFF1A2644), // LIGHT MODE navy
+                    foregroundColor: isDark
+                        ? Colors.black             // DARK MODE text
+                        : Colors.white,            // LIGHT MODE text
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                  ),
                   child: _isSubmitting
-                      ? const CircularProgressIndicator(strokeWidth: 2)
-                      : const Text('Submit Alert'),
+                      ? SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              isDark ? Colors.black : Colors.white,
+                            ),
+                          ),
+                        )
+                      : const Text(
+                          'Submit Alert',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                 ),
               ),
+
             ], // <-- closes children of Column
           ),
         ),
