@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart' as geolocator;
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,6 +44,7 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   final TextEditingController _searchField = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   late final appsearch.AppSearchController _search =
       appsearch.AppSearchController(onRouteChanged: () => setState(() {}));
 
@@ -110,6 +112,7 @@ class _MapScreenState extends State<MapScreen> {
     _camDebounce?.cancel();
     _alerts.detach();
     _cameraWatcher?.cancel();
+    _searchFocusNode.dispose();
     try {
       ThemeController.instance.mode.removeListener(_onThemeChanged);
     } catch (_) {}
@@ -147,6 +150,7 @@ class _MapScreenState extends State<MapScreen> {
               final isDark = mode == ThemeMode.dark;
               return TextField(
                 controller: _searchField,
+                focusNode: _searchFocusNode,
                 textInputAction: TextInputAction.search,
                 style: TextStyle(color: isDark ? Colors.white : Colors.black),
                 decoration: InputDecoration(
@@ -164,6 +168,9 @@ class _MapScreenState extends State<MapScreen> {
                 ),
                 onChanged: _search.searchPlaces,
                 onSubmitted: (q) async {
+                  _searchFocusNode.unfocus();
+                  FocusScope.of(context).unfocus();
+                  SystemChannels.textInput.invokeMethod('TextInput.hide');
                   await _search.searchPlaces(q);
                   if (_search.suggestions.isNotEmpty) {
                     await _handleSelect(_search.suggestions.first);
@@ -181,6 +188,9 @@ class _MapScreenState extends State<MapScreen> {
             icon: const Icon(Icons.search),
             onPressed: () async {
               final q = _searchField.text;
+              _searchFocusNode.unfocus();
+              FocusScope.of(context).unfocus();
+              SystemChannels.textInput.invokeMethod('TextInput.hide');
               await _search.searchPlaces(q);
               if (_search.suggestions.isNotEmpty) {
                 await _handleSelect(_search.suggestions.first);
@@ -588,10 +598,14 @@ class _MapScreenState extends State<MapScreen> {
     }();
   }
 
-  // ---------------- search selection ----------------
+  // ---------------- search selection ---------------- 
   Future<void> _handleSelect(Map<String, dynamic> feature) async {
     _searchField.text = feature['place_name'] ?? feature['text'] ?? '';
+    // Dismiss keyboard by unfocusing the search field
+    _searchFocusNode.unfocus();
     FocusScope.of(context).unfocus();
+    // Also use SystemChannels as a backup to ensure keyboard is hidden
+    SystemChannels.textInput.invokeMethod('TextInput.hide');
     await _search.selectSuggestion(feature);
     setState(() {});
   }
