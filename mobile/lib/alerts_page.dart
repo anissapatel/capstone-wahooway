@@ -76,6 +76,21 @@ class _AlertsPageState extends State<AlertsPage> {
     if (picked != null) setState(() => _selectedDate = picked);
   }
 
+  Future<void> _openLocationPicker() async {
+    final result = await Navigator.of(context).push<Map<String, double>>(
+      MaterialPageRoute(builder: (_) => const MapPickerPage()),
+    );
+
+    if (result != null) {
+      _pickedLat = result['lat'];
+      _pickedLon = result['lon'];
+      _locationController.text =
+          "${_pickedLat!.toStringAsFixed(6)}, ${_pickedLon!.toStringAsFixed(6)}";
+      setState(() {});
+    }
+  }
+
+
   // --- MAIN SUBMIT ---
   Future<void> _submitAlert() async {
     if (!_formKey.currentState!.validate()) return;
@@ -243,6 +258,7 @@ class _AlertsPageState extends State<AlertsPage> {
               TextFormField(
                 controller: _locationController,
                 readOnly: true,
+                onTap: _openLocationPicker,
                 decoration: InputDecoration(
                   labelText: 'Pick Location on Map',
                   suffixIcon: IconButton(
