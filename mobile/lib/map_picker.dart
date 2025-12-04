@@ -151,8 +151,14 @@ class _MapPickerPageState extends State<MapPickerPage> {
             onMapCreated: _onMapCreated,
           ),
           // crosshair
-          const Center(
-            child: Icon(Icons.place, size: 40, color: Colors.redAccent),
+          Center(
+             child: IgnorePointer(
+              child: Transform.translate(
+                // 👇 move the pin UP so the tip sits on the true center
+                offset: Offset(0, -20),
+                child: Icon(Icons.place, size: 40, color: Colors.redAccent),
+              ),
+             ),
           ),
         ],
       ),
