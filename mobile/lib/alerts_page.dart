@@ -92,6 +92,72 @@ class _AlertsPageState extends State<AlertsPage> {
 
 
   // --- MAIN SUBMIT ---
+  // Future<void> _submitAlert() async {
+  //   if (!_formKey.currentState!.validate()) return;
+
+  //   final uid = FirebaseAuthService.currentUser?.uid;
+  //   final email = FirebaseAuthService.currentUser?.email;
+
+  //   if (uid == null) {
+  //     _toast('You must be signed in to submit an alert.');
+  //     return;
+  //   }
+  //   if (_pickedLat == null || _pickedLon == null) {
+  //     _toast('Please pick a location');
+  //     return;
+  //   }
+
+  //   setState(() => _isSubmitting = true);
+
+  //   try {
+  //     // 1) de-dupe check
+  //     final isDup = await _isDuplicateAlert(
+  //       lat: _pickedLat!,
+  //       lon: _pickedLon!,
+  //       title: _titleController.text.trim(),
+  //     );
+
+  //     if (isDup) {
+  //       _toast('This alert already exists nearby.');
+  //       setState(() => _isSubmitting = false);
+  //       return;
+  //     }
+
+  //     // 2) create document
+  //     final doc = {
+  //       'title': _titleController.text.trim(),
+  //       'description': _descController.text.trim(),
+  //       'specificLocation': _locationController.text.trim(),
+  //       'reportedDate': Timestamp.fromDate(_selectedDate),
+  //       'createdAt': FieldValue.serverTimestamp(),
+  //       'reporterUid': uid,
+  //       'reporterEmail': email,
+  //       'locationCoords': GeoPoint(_pickedLat!, _pickedLon!),
+
+  //       // (optional fields used elsewhere in your app)
+  //       'resolveVotes': <String, bool>{},
+  //       'isResolved': false,
+  //     };
+
+  //     await FirebaseFirestore.instance
+  //         .collection('alerts')
+  //         .add(doc)
+  //         .timeout(const Duration(seconds: 10));
+
+  //     _toast('Alert submitted');
+
+  //     // reset form
+  //     _formKey.currentState!.reset();
+  //     _locationController.clear();
+  //     _pickedLat = null;
+  //     _pickedLon = null;
+  //     setState(() => _selectedDate = DateTime.now());
+  //   } catch (e) {
+  //     _toast('Error: $e');
+  //   } finally {
+  //     setState(() => _isSubmitting = false);
+  //   }
+  // }
   Future<void> _submitAlert() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -123,7 +189,7 @@ class _AlertsPageState extends State<AlertsPage> {
         return;
       }
 
-      // 2) create document
+      // 2) Build alert document
       final doc = {
         'title': _titleController.text.trim(),
         'description': _descController.text.trim(),
@@ -133,12 +199,11 @@ class _AlertsPageState extends State<AlertsPage> {
         'reporterUid': uid,
         'reporterEmail': email,
         'locationCoords': GeoPoint(_pickedLat!, _pickedLon!),
-
-        // (optional fields used elsewhere in your app)
         'resolveVotes': <String, bool>{},
         'isResolved': false,
       };
 
+      // 3) Upload to Firestore
       await FirebaseFirestore.instance
           .collection('alerts')
           .add(doc)
@@ -146,18 +211,34 @@ class _AlertsPageState extends State<AlertsPage> {
 
       _toast('Alert submitted');
 
-      // reset form
+      // ---- RESET FORM ----
       _formKey.currentState!.reset();
+      _titleController.clear();
+      _descController.clear();
       _locationController.clear();
       _pickedLat = null;
       _pickedLon = null;
-      setState(() => _selectedDate = DateTime.now());
+
+      setState(() {
+        _selectedDate = DateTime.now();
+      });
+
+      // ---- REDIRECT TO MAP ----
+      if (mounted) {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const MapScreen()),
+        );
+      }
+
     } catch (e) {
       _toast('Error: $e');
     } finally {
-      setState(() => _isSubmitting = false);
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
     }
   }
+
 
   // --- DUPLICATE CHECK ---
   Future<bool> _isDuplicateAlert({
