@@ -22,9 +22,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
   // Controllers / fields
   final _usernameCtrl = TextEditingController();
-  final _fullNameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
-  final _phoneCtrl = TextEditingController();
 
   String? _routingPreference;
   String? _photoUrl;
@@ -65,16 +63,6 @@ class _ProfilePageState extends State<ProfilePage> {
           _usernameCtrl.text = displayName;
         }
 
-        // full name
-        final fullName = (data['fullName'] as String?)?.trim();
-        if (fullName != null && fullName.isNotEmpty) {
-          _fullNameCtrl.text = fullName;
-        }
-
-        // phone
-        final phone = data['phone'] as String?;
-        if (phone != null) _phoneCtrl.text = phone;
-
         // photo
         final photo = data['photoURL'] as String?;
         _photoUrl = photo ?? user.photoURL;
@@ -111,9 +99,7 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   void dispose() {
     _usernameCtrl.dispose();
-    _fullNameCtrl.dispose();
     _emailCtrl.dispose();
-    _phoneCtrl.dispose();
     super.dispose();
   }
 
@@ -127,13 +113,10 @@ class _ProfilePageState extends State<ProfilePage> {
 
     try {
       final username = _usernameCtrl.text.trim();
-      final fullName = _fullNameCtrl.text.trim();
 
       final data = <String, dynamic>{
         'username': username,
-        'fullName': fullName.isEmpty ? null : fullName,
         'displayName': username, // legacy field
-        'phone': _phoneCtrl.text.trim(),
         'routingPreference': _routingPreference ?? 'wheelchair',
         'photoURL': _photoUrl,
         'updatedAt': FieldValue.serverTimestamp(),
@@ -144,8 +127,7 @@ class _ProfilePageState extends State<ProfilePage> {
           .doc(user.uid)
           .set(data, SetOptions(merge: true));
 
-      final authDisplay =
-          fullName.isNotEmpty ? fullName : (username.isNotEmpty ? username : null);
+      final authDisplay = username.isNotEmpty ? username : null;
       if (authDisplay != null) {
         await FirebaseAuthService.updateAuthProfile(displayName: authDisplay);
       }
@@ -361,29 +343,6 @@ class _ProfilePageState extends State<ProfilePage> {
                     validator: (v) => (v == null || v.trim().isEmpty)
                         ? 'Please enter a username'
                         : null,
-                  ),
-                  const SizedBox(height: 12),
-
-                  // Full Name
-                  TextFormField(
-                    controller: _fullNameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Full Name',
-                      prefixIcon: Icon(Icons.badge),
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-
-                  // Phone number
-                  TextFormField(
-                    controller: _phoneCtrl,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Phone number',
-                      prefixIcon: Icon(Icons.phone),
-                      border: OutlineInputBorder(),
-                    ),
                   ),
                   const SizedBox(height: 12),
 
