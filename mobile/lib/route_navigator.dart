@@ -162,11 +162,30 @@ class _RouteNavigatorState extends State<RouteNavigator> {
   setState(() {});
 }
 
-  void _endRoute() {
-    _stopNavigation(paused: false);
-    // Ensure navigator visuals (puck + remaining route) are removed
-    _removeNavigatorSourcesAndLayers();
-    widget.onEndRoute();
+  Future<void> _endRouteWithConfirm(BuildContext context) async {
+    final shouldEnd = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('End Route'),
+        content: const Text('Are you sure you want to end the route?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('No'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Yes'),
+          ),
+        ],
+      ),
+    );
+    if (shouldEnd == true) {
+      _stopNavigation(paused: false);
+      // Ensure navigator visuals (puck + remaining route) are removed
+      _removeNavigatorSourcesAndLayers();
+      widget.onEndRoute();
+    }
   }
 
   Future<void> _updateNavigatorVisuals() async {
@@ -407,7 +426,7 @@ class _RouteNavigatorState extends State<RouteNavigator> {
                     ),
                     const SizedBox(height: 8),
                     ElevatedButton(
-                      onPressed: _endRoute,
+                      onPressed: () => _endRouteWithConfirm(context),
                       child: const Text('Clear route'),
                     ),
                   ],
@@ -436,17 +455,32 @@ class _RouteNavigatorState extends State<RouteNavigator> {
                 label: Text(_navigating ? 'Pause' : 'Start route'),
               ),
               const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: _endRoute,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-               ),
-                child: const Text('End'),
-              ),
+              // Change button appearance and label based on navigation state
+              _navigating
+                  ? ElevatedButton(
+                      onPressed: () => _endRouteWithConfirm(context),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.red,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                      ),
+                      child: const Text('Cancel'),
+                    )
+                  : ElevatedButton(
+                      onPressed: () => _endRouteWithConfirm(context),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.red,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        minimumSize: const Size(48, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      child: const Text('X'),
+                    ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
