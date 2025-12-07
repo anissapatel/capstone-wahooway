@@ -162,12 +162,19 @@ class _RouteNavigatorState extends State<RouteNavigator> {
   setState(() {});
 }
 
+  void _endRouteImmediate() {
+    _stopNavigation(paused: false);
+    // Ensure navigator visuals (puck + remaining route) are removed
+    _removeNavigatorSourcesAndLayers();
+    widget.onEndRoute();
+  }
+
   Future<void> _endRouteWithConfirm(BuildContext context) async {
     final shouldEnd = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('End Route'),
-        content: const Text('Are you sure you want to end the route?'),
+        title: const Text('Cancel Route'),
+        content: const Text('Are you sure you want to cancel the route?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -181,10 +188,7 @@ class _RouteNavigatorState extends State<RouteNavigator> {
       ),
     );
     if (shouldEnd == true) {
-      _stopNavigation(paused: false);
-      // Ensure navigator visuals (puck + remaining route) are removed
-      _removeNavigatorSourcesAndLayers();
-      widget.onEndRoute();
+      _endRouteImmediate();
     }
   }
 
@@ -469,7 +473,7 @@ class _RouteNavigatorState extends State<RouteNavigator> {
                       child: const Text('Cancel'),
                     )
                   : ElevatedButton(
-                      onPressed: () => _endRouteWithConfirm(context),
+                      onPressed: _endRouteImmediate,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.red,
                         foregroundColor: Colors.white,
