@@ -607,6 +607,8 @@ class _MapScreenState extends State<MapScreen> {
     // Also use SystemChannels as a backup to ensure keyboard is hidden
     SystemChannels.textInput.invokeMethod('TextInput.hide');
     await _search.selectSuggestion(feature);
+    // Clear the search field after the route has been selected
+    _searchField.clear();
     setState(() {});
   }
 
