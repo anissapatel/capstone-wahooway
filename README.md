@@ -27,29 +27,28 @@ Installation Instructions
     - Download and install **Android Studio**: https://developer.android.com/studio
     - Open Android Studio go to **Tools** and then **SDK Manager**
         - In **Android SDK**, make sure **Android SDK Platform-Tools**, **Android SDK Build-Tools**, **Android Emulator**, **NDK**, and **Android SDK Command-line Tools**, and **CMake** are all checked.
-    - Create and start an Android emulator:
-        - Open **Device Manager** in Android Studio.
-        - Click **Create Device…**, choose Pixel 8 Pro
-        - Select **Android 14.0 ("UpsideDownCake")**
-        - After it’s created, click **Play ▶** to start the emulator.
+    (a) Create and start an Android emulator:
+      1. Open **Device Manager** in Android Studio.
+      2. Click the '+' and **Create Virtual Device**, choose Pixel 8 Pro
+      3. Select **Android 14.0 ("UpsideDownCake")**
+      4. After it’s created, click **Play ▶** to start the emulator.
 
-You should keep the emulator running when you launch the Flutter app.
+    You should keep the emulator running when you launch the Flutter app.
 
-**You can also connect a physical Android Device via cord.
-Instructions:
-1. Open **Settings** on your Android device.
-2. Scroll to **About Phone**.
-3. Tap **Build Number** **7 times** until you   see: "You are now a developer!"
-4. Go back to **Settings**.
-5. Open **Developer Options**.
-6. Turn on:
--  **USB Debugging**
-7. Use a **USB cable** to connect your phone to your computer.
-8. When prompted on your phone, select:
-- **Allow USB Debugging**
-9. Set USB mode to: **File Transfer (MTP)** if prompted.
-10. Run the following command to verify:
-flutter devices
+    (b) Connect a physical Android Device via cord.**
+      1. Open **Settings** on your Android device.
+      2. Scroll to **About Phone**.
+      3. Tap **Build Number** **7 times** until you see: "You are now a developer!"
+      4. Go back to **Settings**.
+      5. Open **Developer Options**.
+      6. Turn on:
+         -  **USB Debugging**
+      7. Use a **USB cable** to connect your phone to your computer.
+      8. When prompted on your phone, select:
+         - **Allow USB Debugging**
+      9. Set USB mode to: **File Transfer (MTP)** and select **Allow** if prompted.
+      10. Run the following command to verify:
+      flutter devices
 
 2. Node.js Setup
     - Install Node.js (LTS version recommended) from: https://nodejs.org/
@@ -75,21 +74,21 @@ flutter devices
 Testing Account
 Email: test@gmail.com
 Password: 123456
-- Or create yuor own account using the signup flow
+- Or create your own account using the signup flow
 
 Usage Instructions
 1. Create an account and login
-2. Select Accessibily Mode
+2. Select Accessibility Mode
     - Go to Profile page from the bottom bar
     - Select a mode
 3. Generate a route
     - Switch back to the map
     - Search a building on E-Way
     - Follow turn-by-turn directions
-4. Favorte a route
+4. Favorite a route
     - Select the star icon after generating a route
     - Go into the star icon in the top right to see favorite routes
-4. Submit an Alert
+5. Submit an Alert
     - Go to alerts page
     - Add title, description, location, and date
     - Alert will appear for all users
@@ -114,9 +113,9 @@ Technical
 - Flutter documentation
   University Resources
 - UVA ADA Accessibility Maps
-- UVA Engineering E-Way accessiblity mapping
+- UVA Engineering E-Way accessibility mapping
   Generative AI & Tools
-- ChaptGPT (OpenAI)
+- ChatGPT (OpenAI)
 - Github Copilot
 - Cursor AI
 License
