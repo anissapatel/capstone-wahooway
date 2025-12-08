@@ -79,6 +79,10 @@ class _MapScreenState extends State<MapScreen> {
   // When set, ignore manual-move detections until this timestamp (cooldown).
   DateTime? _centerHiddenUntil;
 
+  // Navigation camera state
+  bool _navigationActive = false; // true after "Start route" pressed
+  bool _navFollowing = false;     // true when camera should follow user during nav
+
   double? _currLat, _currLon;
 
   // Alerts
@@ -345,10 +349,31 @@ class _MapScreenState extends State<MapScreen> {
                 mapController: _map,
                 steps: routeSteps,
                 getCurrentPosition: () async => _latestPos,
+                onNavigationStarted: _handleNavigationStarted,
+                onNavigationStopped: _handleNavigationStopped,
                 onEndRoute: () async {
                   await _search.clearRoute();  // clear red polyline + state
-                  setState(() {});
+                  _handleNavigationStopped();
                 },
+              ),
+            ),
+          if (_navigationActive && routeCoords != null && routeCoords.isNotEmpty)
+            Positioned(
+              top: kToolbarHeight + 8,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: FilledButton.tonalIcon(
+                  onPressed: () async {
+                    if (_navFollowing) {
+                      await _showRouteOverview();
+                    } else {
+                      await _resumeNavFollow();
+                    }
+                  },
+                  icon: Icon(_navFollowing ? Icons.map : Icons.my_location),
+                  label: Text(_navFollowing ? 'View Route' : 'Follow Me'),
+                ),
               ),
             ),
           // --- FAVORITE BUTTON (BOTTOM RIGHT, ABOVE NAV BAR) ---
@@ -465,9 +490,9 @@ class _MapScreenState extends State<MapScreen> {
       _posSub = geolocator.Geolocator.getPositionStream(locationSettings: settings)
           .listen((pos) {
         _latestPos = pos;
-        // Only auto-center the camera if the user has explicitly enabled follow
-        // and there is no active route (we avoid interfering during navigation).
-        if (_followUser && (_search.routeCoords == null || _search.routeCoords!.isEmpty)) {
+        // Only auto-center the camera if follow is enabled. During navigation
+        // we allow follow when _navFollowing is true.
+        if (_followUser && (_navFollowing || _search.routeCoords == null || _search.routeCoords!.isEmpty)) {
           _camDebounce?.cancel();
           _camDebounce = Timer(const Duration(milliseconds: 450), () {
             final latest = _latestPos;
@@ -533,6 +558,7 @@ class _MapScreenState extends State<MapScreen> {
                 FocusScope.of(context).unfocus();
               } catch (_) {}
               _followUser = false;
+              _navFollowing = false;
               // User moved the map manually — stop hiding the center button
               // that we set when they pressed it.
               _hideCenterUntilManual = false;
@@ -552,6 +578,7 @@ class _MapScreenState extends State<MapScreen> {
           final dist = _approxMetersBetween(lat, lon, latest.latitude, latest.longitude);
           if (dist > 20) {
             _followUser = false;
+            _navFollowing = false;
             if (mounted) setState(() {});
           }
         }
@@ -559,9 +586,93 @@ class _MapScreenState extends State<MapScreen> {
     });
   }
 
+  void _handleNavigationStarted() async {
+    _navigationActive = true;
+    _navFollowing = true;
+    _followUser = true;
+    // Keep center button hidden briefly to avoid flicker while animating.
+    _hideCenterUntilManual = true;
+    _centerHiddenUntil = DateTime.now().add(const Duration(milliseconds: 800));
+    if (mounted) setState(() {});
+    await _centerOnUserForNav();
+  }
+
+  void _handleNavigationStopped() {
+    _navigationActive = false;
+    _navFollowing = false;
+    _followUser = false;
+    _hideCenterUntilManual = false;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _centerOnUserForNav() async {
+    geolocator.Position? pos = _latestPos;
+    if (pos == null) {
+      try {
+        pos = await geolocator.Geolocator.getCurrentPosition();
+        _latestPos = pos;
+      } catch (_) {
+        pos = null;
+      }
+    }
+    if (pos == null) return;
+
+    final cam = mapbox.CameraOptions(
+      center: mapbox.Point(coordinates: mapbox.Position(pos.longitude, pos.latitude)),
+      zoom: 17.5,
+    );
+    try {
+      _weAreMoving = true;
+      if (mounted) setState(() {});
+      await _map?.flyTo(cam, mapbox.MapAnimationOptions(duration: 500));
+    } catch (_) {}
+    await Future.delayed(const Duration(milliseconds: 200));
+    _weAreMoving = false;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _showRouteOverview() async {
+    final coords = _search.routeCoords;
+    if (coords == null || coords.isEmpty) return;
+    try {
+      final points = coords
+          .map((p) => mapbox.Point(coordinates: mapbox.Position(p[0], p[1])))
+          .toList();
+      final cam = await _map?.cameraForCoordinatesPadding(
+        points,
+        mapbox.CameraOptions(),
+        mapbox.MbxEdgeInsets(top: 40, left: 40, bottom: 40, right: 40),
+        null,
+        null,
+      );
+      if (cam != null) {
+        _navFollowing = false;
+        _followUser = false;
+        _weAreMoving = true;
+        if (mounted) setState(() {});
+        await _map?.flyTo(cam, mapbox.MapAnimationOptions(duration: 500));
+      }
+    } catch (_) {}
+    _weAreMoving = false;
+    _hideCenterUntilManual = false;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _resumeNavFollow() async {
+    _navFollowing = true;
+    _followUser = true;
+    _hideCenterUntilManual = true;
+    _centerHiddenUntil = DateTime.now().add(const Duration(milliseconds: 800));
+    if (mounted) setState(() {});
+    await _centerOnUserForNav();
+  }
+
   void _performCameraTo(geolocator.Position pos) {
-    // Do not auto-update camera while a route is active (navigation mode).
-    if (_search.routeCoords != null && _search.routeCoords!.isNotEmpty) return;
+    // During navigation, only move camera if nav-follow is enabled. When not
+    // navigating, skip camera updates while a route is active to avoid
+    // interfering with the overview.
+    final hasRoute = _search.routeCoords != null && _search.routeCoords!.isNotEmpty;
+    if (hasRoute && !_navFollowing) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     final elapsed = now - _lastUpdateMs;
     if (elapsed < _minIntervalMs) {

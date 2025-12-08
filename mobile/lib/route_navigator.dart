@@ -31,6 +31,9 @@ class RouteNavigator extends StatefulWidget {
   // device to be within the configured threshold of the final route
   // coordinate before declaring arrival.
   final Future<geolocator.Position?> Function()? getCurrentPosition;
+  // Notify parent when navigation starts or fully stops (cancel/arrival).
+  final VoidCallback? onNavigationStarted;
+  final VoidCallback? onNavigationStopped;
 
   const RouteNavigator({
     super.key,
@@ -39,6 +42,8 @@ class RouteNavigator extends StatefulWidget {
     this.steps,
     required this.onEndRoute,
     this.getCurrentPosition,
+    this.onNavigationStarted,
+    this.onNavigationStopped,
   });
 
   @override
@@ -61,6 +66,8 @@ class _RouteNavigatorState extends State<RouteNavigator> {
   static const _puckLayerId = 'navigator_puck_layer';
   static const _remainingSrcId = 'remaining_route_source';
   static const _remainingLayerId = 'remaining_route_layer';
+  static const _traveledSrcId = 'traveled_route_source';
+  static const _traveledLayerId = 'traveled_route_layer';
 
   @override
   void initState() {
@@ -140,6 +147,17 @@ class _RouteNavigatorState extends State<RouteNavigator> {
     setState(() {});
   }
 
+  void _updateProgressIndex() {
+    final totalSegments = math.max(1, widget.routeCoords.length - 1);
+    if (_totalRouteMeters <= 0) {
+      _index = 0;
+      return;
+    }
+    final progress = (_distanceTraveled / _totalRouteMeters).clamp(0.0, 1.0);
+    final segIdx = (progress * totalSegments).floor();
+    _index = segIdx.clamp(0, widget.routeCoords.length - 1);
+  }
+
   Future<void> _moveCameraTo(double lon, double lat) async {
     try {
       if (widget.mapController == null) return;
@@ -156,17 +174,19 @@ class _RouteNavigatorState extends State<RouteNavigator> {
     _distanceTraveled = 0.0;
     _navigationStartTime = DateTime.now();
     _lastUserPosition = null;
+    widget.onNavigationStarted?.call();
     // tick every second to update based on actual user location
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
     setState(() {});
   }
 
   void _stopNavigation({bool paused = false}) {
-  _tickTimer?.cancel();
-  _navigating = false;
-  _status = paused ? 'Paused' : 'Stopped';
-  setState(() {});
-}
+    _tickTimer?.cancel();
+    _navigating = false;
+    _status = paused ? 'Paused' : 'Stopped';
+    if (!paused) widget.onNavigationStopped?.call();
+    setState(() {});
+  }
 
   void _endRouteImmediate() {
     _stopNavigation(paused: false);
@@ -228,6 +248,22 @@ class _RouteNavigatorState extends State<RouteNavigator> {
         ]
       };
 
+      final traveledCoords = widget.routeCoords.sublist(0, idx + 1).map((c) => [c[0], c[1]]).toList();
+      if (traveledCoords.length == 1 && widget.routeCoords.length > 1) {
+        // Duplicate first point to keep LineString valid until movement occurs
+        traveledCoords.add(widget.routeCoords[1]);
+      }
+      final travGeo = {
+        'type': 'FeatureCollection',
+        'features': [
+          {
+            'type': 'Feature',
+            'geometry': {'type': 'LineString', 'coordinates': traveledCoords},
+            'properties': {}
+          }
+        ]
+      };
+
 
       // Ensure puck layer exists. We create the layer once and then update
       // only the source data each tick to avoid visual flicker from
@@ -275,6 +311,29 @@ class _RouteNavigatorState extends State<RouteNavigator> {
           await mc.style.addSource(mapbox.GeoJsonSource(id: _remainingSrcId, data: jsonEncode(remGeo)));
         }
       } catch (_) {}
+
+      // Ensure traveled-route layer exists. Create layer once and then update source data.
+      try {
+        if (await mc.style.styleLayerExists(_traveledLayerId) != true) {
+          if (await mc.style.styleSourceExists(_traveledSrcId) == true) {
+            try { await mc.style.removeStyleSource(_traveledSrcId); } catch (_) {}
+          }
+          await mc.style.addSource(mapbox.GeoJsonSource(id: _traveledSrcId, data: jsonEncode(travGeo)));
+          await mc.style.addLayer(mapbox.LineLayer(
+            id: _traveledLayerId,
+            sourceId: _traveledSrcId,
+            lineColor: 0xFFFFA500, // orange for traveled path
+            lineWidth: 4.0,
+          ));
+        } else {
+          try {
+            if (await mc.style.styleSourceExists(_traveledSrcId) == true) {
+              await mc.style.removeStyleSource(_traveledSrcId);
+            }
+          } catch (_) {}
+          await mc.style.addSource(mapbox.GeoJsonSource(id: _traveledSrcId, data: jsonEncode(travGeo)));
+        }
+      } catch (_) {}
     } catch (_) {}
   }
 
@@ -299,6 +358,16 @@ class _RouteNavigatorState extends State<RouteNavigator> {
     try {
       if (await mc.style.styleSourceExists(_remainingSrcId) == true) {
         await mc.style.removeStyleSource(_remainingSrcId);
+      }
+    } catch (_) {}
+    try {
+      if (await mc.style.styleLayerExists(_traveledLayerId) == true) {
+        await mc.style.removeStyleLayer(_traveledLayerId);
+      }
+    } catch (_) {}
+    try {
+      if (await mc.style.styleSourceExists(_traveledSrcId) == true) {
+        await mc.style.removeStyleSource(_traveledSrcId);
       }
     } catch (_) {}
   }
@@ -326,6 +395,7 @@ class _RouteNavigatorState extends State<RouteNavigator> {
         _status = 'Arrived';
         _remainingMeters = 0.0;
         _eta = Duration.zero;
+        widget.onNavigationStopped?.call();
         setState(() {});
         return;
       }
@@ -356,6 +426,7 @@ class _RouteNavigatorState extends State<RouteNavigator> {
         }
       }
       
+      _updateProgressIndex();
       setState(() {});
       await _updateNavigatorVisuals();
     } catch (_) {
