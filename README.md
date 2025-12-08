@@ -72,7 +72,9 @@ Installation Instructions
 
 
 Testing Account
+
 Email: test@gmail.com
+
 Password: 123456
 - Or create your own account using the signup flow
 
@@ -107,7 +109,6 @@ Key Features
 
 
 Sources Used
-Technical
 - Firebase docs
 - Mapbox Navigation SDK
 - Flutter documentation
@@ -121,5 +122,7 @@ Technical
 
 
 License
+
 Academic project for UVA CS4971 – Accessible Navigation Systems.
+
 All rights reserved for educational use
