@@ -28,7 +28,7 @@ Installation Instructions
     - Open Android Studio go to **Tools** and then **SDK Manager**
         - In **Android SDK**, make sure **Android SDK Platform-Tools**, **Android SDK Build-Tools**, **Android Emulator**, **NDK**, and **Android SDK Command-line Tools**, and **CMake** are all checked.
           
-    (a) Create and start an Android emulator:
+    **(a) Create and start an Android emulator:**
       1. Open **Device Manager** in Android Studio.
       2. Click the '+' and **Create Virtual Device**, choose Pixel 8 Pro
       3. Select **Android 14.0 ("UpsideDownCake")**
@@ -36,7 +36,7 @@ Installation Instructions
 
     You should keep the emulator running when you launch the Flutter app.
 
-    (b) Connect a physical Android Device via cord.
+    **(b) Connect a physical Android Device via cord.**
       1. Open **Settings** on your Android device.
       2. Scroll to **About Phone**.
       3. Tap **Build Number** **7 times** until you see: "You are now a developer!"
