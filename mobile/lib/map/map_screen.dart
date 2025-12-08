@@ -267,10 +267,12 @@ class _MapScreenState extends State<MapScreen> {
             cameraOptions: _initialCam,
             onMapCreated: _onMapCreated,
           ),
-          // Center-on-user button (top-center) — shown only when not following
-          // or not programmatically moving. Hide while programmatic move
-          // is in progress so the button disappears immediately on press.
-          if (!_followUser && !_weAreMoving && !_hideCenterUntilManual)
+          // Center-on-user button (top-center) — shown only in normal map
+          // mode (no active route), not while a programmatic move is running,
+          // and while follow is off. We intentionally avoid enabling follow
+          // so this only recenters once.
+          if ((_search.routeCoords == null || _search.routeCoords!.isEmpty) &&
+              !_followUser && !_weAreMoving && !_hideCenterUntilManual)
             Positioned(
               top: kToolbarHeight + 8,
               left: 0,
@@ -280,7 +282,7 @@ class _MapScreenState extends State<MapScreen> {
                   icon: const Icon(Icons.my_location),
                   label: const Text('Center'),
                   onPressed: () async {
-                    // Center once on user location and enable continuous follow
+                    // Center once on user location without enabling follow
                     geolocator.Position? pos = _latestPos;
                     if (pos == null) {
                       try {
@@ -307,10 +309,7 @@ class _MapScreenState extends State<MapScreen> {
                     } catch (_) {}
                     await Future.delayed(const Duration(milliseconds: 300));
                     _weAreMoving = false;
-                    // Enable continuous follow only when there is no active route
-                    if (_search.routeCoords == null || _search.routeCoords!.isEmpty) {
-                      _followUser = true;
-                    }
+                    // Do not enable follow; this is a one-time center.
                     if (mounted) setState(() {});
                   },
                 ),
