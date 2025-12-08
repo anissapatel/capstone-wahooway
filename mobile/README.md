@@ -13,11 +13,64 @@ Team Members
 
 Build/Downloads
 Github Repository: https://github.com/uva-cs4971-f25/capstone-blue-3.git
-# need to do
 
+Building the Mobile App:
+    cd mobile
+    flutter build apk
+
+Run the App in an optimized release mode (still connected to device):
+    flutter run --release
 
 Installation Instructions
-# need to do
+
+1. Android Studio Setup
+    - Download and install **Android Studio**: https://developer.android.com/studio
+    - Open Android Studio go to **Tools** and then **SDK Manager**
+        - In **Android SDK**, make sure **Android SDK Platform-Tools**, **Android SDK Build-Tools**, **Android Emulator**, **NDK**, and **Android SDK Command-line Tools**, and **CMake** are all checked.
+    - Create and start an Android emulator:
+        - Open **Device Manager** in Android Studio.
+        - Click **Create Device…**, choose Pixel 8 Pro
+        - Select **Android 14.0 ("UpsideDownCake")**
+        - After it’s created, click **Play ▶** to start the emulator.
+
+You should keep the emulator running when you launch the Flutter app.
+
+**You can also connect a physical Android Device via cord.
+    Instructions:
+    1. Open **Settings** on your Android device.
+    2. Scroll to **About Phone**.
+    3. Tap **Build Number** **7 times** until you   see: "You are now a developer!"
+    4. Go back to **Settings**.
+    5. Open **Developer Options**.
+    6. Turn on:
+        -  **USB Debugging**
+    7. Use a **USB cable** to connect your phone to your computer.
+    8. When prompted on your phone, select:
+    - **Allow USB Debugging**
+    9. Set USB mode to: **File Transfer (MTP)** if prompted.
+    10. Run the following command to verify:
+        flutter devices
+
+2. Node.js Setup
+    - Install Node.js (LTS version recommended) from: https://nodejs.org/
+    - Verify
+        node -v
+        npm -v
+    - Install backend dependencies
+        cd backend
+        npm install
+
+3. Flutter Setup
+    - Install Flutter by following the official instructions: https://docs.flutter.dev/get-started/install
+    - Add Flutter to your system `PATH`
+    - Verify your setup:
+         flutter doctor
+    - install Flutter dependencies
+        cd mobile
+        flutter pub get
+    - run
+        flutter run
+
 
 Testing Account
 Email: test@gmail.com
