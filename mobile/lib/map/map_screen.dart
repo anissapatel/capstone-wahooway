@@ -83,6 +83,10 @@ class _MapScreenState extends State<MapScreen> {
   bool _navigationActive = false; // true after "Start route" pressed
   bool _navFollowing = false;     // true when camera should follow user during nav
 
+  // Keep track of the last selected destination name so favorites save a
+  // meaningful label even after the search field is cleared.
+  String? _lastSelectedName;
+
   double? _currLat, _currLon;
 
   // Alerts
@@ -225,6 +229,13 @@ class _MapScreenState extends State<MapScreen> {
               if (selectedRoute != null) {
                 final data = selectedRoute;
 
+                // Ensure the search field is not focused when coming back
+                // from favorites and apply the saved name to the context.
+                _searchFocusNode.unfocus();
+                FocusScope.of(context).unfocus();
+                SystemChannels.textInput.invokeMethod('TextInput.hide');
+                _lastSelectedName = (data["name"] as String?)?.trim();
+
                 // -------------------------------------
                 // 1️⃣ Build coordinates from saved data
                 // -------------------------------------
@@ -239,7 +250,19 @@ class _MapScreenState extends State<MapScreen> {
                 // route to the saved route's destination. Fall back to showing
                 // the saved polyline if routing fails.
                 // -------------------------------------
-                final dest = stored.last; // [lon, lat]
+                // Prefer the stored destination; fall back to data['end'] if
+                // routeData is missing or truncated.
+                List<double>? dest = stored.isNotEmpty ? stored.last : null;
+                if (dest == null && data["end"] != null) {
+                  final end = data["end"] as Map<String, dynamic>;
+                  final lat = (end["lat"] as num).toDouble();
+                  final lon = (end["lon"] as num).toDouble();
+                  dest = [lon, lat];
+                }
+                if (dest == null) {
+                  _snack('Favorite is missing destination');
+                  return;
+                }
                 bool routed = false;
                 try {
                   await _search.clearRoute();
@@ -383,9 +406,9 @@ class _MapScreenState extends State<MapScreen> {
               bottom: 90,
               child: FavoriteRouteButton(
                 routeCoords: routeCoords,
-                routeName: _searchField.text.trim().isNotEmpty
-                    ? _searchField.text.trim()
-                    : "Saved Route",
+                routeName: (_lastSelectedName ?? _searchField.text.trim()).isNotEmpty
+                    ? (_lastSelectedName ?? _searchField.text.trim())
+                    : "Saved Location",
               ),
             ),
           // --- TRANSPARENT LOGO (BOTTOM LEFT) ---
@@ -710,7 +733,9 @@ class _MapScreenState extends State<MapScreen> {
 
   // ---------------- search selection ---------------- 
   Future<void> _handleSelect(Map<String, dynamic> feature) async {
-    _searchField.text = feature['place_name'] ?? feature['text'] ?? '';
+    final name = feature['place_name'] ?? feature['text'] ?? '';
+    _lastSelectedName = name.isNotEmpty ? name : _lastSelectedName;
+    _searchField.text = name;
     // Dismiss keyboard by unfocusing the search field
     _searchFocusNode.unfocus();
     FocusScope.of(context).unfocus();

@@ -31,11 +31,7 @@ class _FavoriteRouteButtonState extends State<FavoriteRouteButton> {
     final uid = FirebaseAuthService.currentUser?.uid;
     if (uid == null) return;
 
-    final start = widget.routeCoords.first;
     final end = widget.routeCoords.last;
-
-    final startLat = start[1];
-    final startLon = start[0];
     final endLat = end[1];
     final endLon = end[0];
 
@@ -47,9 +43,7 @@ class _FavoriteRouteButtonState extends State<FavoriteRouteButton> {
 
     for (var doc in snap.docs) {
       final data = doc.data();
-      if (data["start"]["lat"] == startLat &&
-          data["start"]["lon"] == startLon &&
-          data["end"]["lat"] == endLat &&
+      if (data["end"]["lat"] == endLat &&
           data["end"]["lon"] == endLon) {
         setState(() {
           isSaved = true;
@@ -64,11 +58,8 @@ class _FavoriteRouteButtonState extends State<FavoriteRouteButton> {
     final uid = FirebaseAuthService.currentUser?.uid;
     if (uid == null) return;
 
-    final start = widget.routeCoords.first;
     final end = widget.routeCoords.last;
 
-    final startLat = start[1];
-    final startLon = start[0];
     final endLat = end[1];
     final endLon = end[0];
 
@@ -82,9 +73,12 @@ class _FavoriteRouteButtonState extends State<FavoriteRouteButton> {
           .collection("favoriteRoutes")
           .add({
         "name": widget.routeName,
-        "start": {"lat": startLat, "lon": startLon},
+        // Only persist the destination; the start will be the user's
+        // current location when they load this favorite again.
         "end": {"lat": endLat, "lon": endLon},
         "createdAt": FieldValue.serverTimestamp(),
+        // Keep the polyline for offline/fallback display but don't rely on it
+        // for the start point.
         "routeData": widget.routeCoords
             .map((p) => {"lat": p[1], "lon": p[0]})
             .toList(),
@@ -102,11 +96,11 @@ class _FavoriteRouteButtonState extends State<FavoriteRouteButton> {
       /// --- REMOVE ROUTE ---
       if (savedDocId != null) {
         await FirebaseFirestore.instance
-            .collection("users")
-            .doc(uid)
-            .collection("favoriteRoutes")
-            .doc(savedDocId)
-            .delete();
+          .collection("users")
+          .doc(uid)
+          .collection("favoriteRoutes")
+          .doc(savedDocId)
+          .delete();
 
         setState(() {
           isSaved = false;
