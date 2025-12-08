@@ -15,11 +15,10 @@ Build/Downloads
 Github Repository: https://github.com/uva-cs4971-f25/capstone-blue-3.git
 
 Building the Mobile App:
-cd mobile
-flutter build apk
+`cd mobile; flutter build apk`
 
 Run the App in an optimized release mode (still connected to device):
-flutter run --release
+`flutter run --release`
 
 Installation Instructions
 
@@ -54,22 +53,21 @@ Installation Instructions
 2. Node.js Setup
     - Install Node.js (LTS version recommended) from: https://nodejs.org/
     - Verify
-      node -v
-      npm -v
+      `node -v`
+      `npm -v`
     - Install backend dependencies
-      cd backend
-      npm install
+      `cd backend`
+      `npm install`
 
 3. Flutter Setup
     - Install Flutter by following the official instructions: https://docs.flutter.dev/get-started/install
     - Add Flutter to your system `PATH`
     - Verify your setup:
-      flutter doctor
+      `flutter doctor`
     - install Flutter dependencies
-      cd mobile
-      flutter pub get
+      `cd mobile; flutter pub get`
     - run
-      flutter run --release
+      `flutter run --release`
 
 
 Testing Account
