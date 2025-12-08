@@ -44,10 +44,9 @@ Run the App in an optimized release mode (still connected to device):
       6. Turn on:
          -  **USB Debugging**
       7. Use a **USB cable** to connect your phone to your computer.
-      8. When prompted on your phone, select:
+      8. Go to **USB Settings** in phone **Settings** and select **Transferring Files/Android Auto** and when prompted on your phone, select:
          - **Allow USB Debugging**
-      9. Set USB mode to: **File Transfer (MTP)** and select **Allow** if prompted.
-      10. Run the following command to verify:
+      9. Run the following command to verify:
       flutter devices
 
 2. Node.js Setup
