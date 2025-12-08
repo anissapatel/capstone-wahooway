@@ -76,7 +76,7 @@ Email: test@gmail.com
 Password: 123456
 - Or create your own account using the signup flow
 
-Usage Instructions
+## Usage Instructions
 1. Create an account and login
 2. Select Accessibility Mode
     - Go to Profile page from the bottom bar
