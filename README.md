@@ -56,8 +56,7 @@ Run the App in an optimized release mode (still connected to device):
       `node -v`
       `npm -v`
     - Install backend dependencies
-      `cd backend`
-      `npm install`
+      `cd backend; npm install`
 
 3. Flutter Setup
     - Install Flutter by following the official instructions: https://docs.flutter.dev/get-started/install
@@ -107,7 +106,7 @@ Usage Instructions
 - Dynamic alert updates
 
 
-Sources Used
+## Sources Used
 - Firebase docs
 - Mapbox Navigation SDK
 - Flutter documentation
