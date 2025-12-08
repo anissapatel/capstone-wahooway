@@ -48,11 +48,14 @@ class RouteNavigator extends StatefulWidget {
 class _RouteNavigatorState extends State<RouteNavigator> {
   Timer? _tickTimer;
   int _index = 0; // index into routeCoords
-  final double _speedMetersPerSec = 10.0; // simulated travel speed (~36 km/h)
+  double _totalRouteMeters = 0.0; // total route distance
+  double _distanceTraveled = 0.0; // actual distance traveled
   double _remainingMeters = 0.0;
   Duration _eta = Duration.zero;
   bool _navigating = false;
   String _status = 'Ready';
+  geolocator.Position? _lastUserPosition; // track user position for real movement
+  DateTime? _navigationStartTime; // track when navigation started
   // source/layer ids used for the navigator puck and remaining route
   static const _puckSourceId = 'navigator_puck_source';
   static const _puckLayerId = 'navigator_puck_layer';
@@ -75,7 +78,7 @@ class _RouteNavigatorState extends State<RouteNavigator> {
       final pos = await getter();
       if (pos == null) return false;
       final dist = _distMeters(destLon, destLat, pos.longitude, pos.latitude);
-      return dist <= 5.0; // tightened to 5 meters
+      return dist <= 10.0; // within 10 meters counts as arrived
     } catch (_) {
       return false;
     }
@@ -104,6 +107,9 @@ class _RouteNavigatorState extends State<RouteNavigator> {
     _status = 'Ready';
     _remainingMeters = 0.0;
     _eta = Duration.zero;
+    _distanceTraveled = 0.0;
+    _lastUserPosition = null;
+    _navigationStartTime = null;
     setState(() {});
     _removeNavigatorSourcesAndLayers();
   }
@@ -128,13 +134,10 @@ class _RouteNavigatorState extends State<RouteNavigator> {
     for (var i = 0; i + 1 < coords.length; i++) {
       total += _distMeters(coords[i][0], coords[i][1], coords[i + 1][0], coords[i + 1][1]);
     }
+    _totalRouteMeters = total;
     _remainingMeters = total;
-    if (_speedMetersPerSec > 0) {
-      _eta = Duration(seconds: (total / _speedMetersPerSec).round());
-    } else {
-      _eta = Duration.zero;
-    }
-  setState(() {});
+    _eta = Duration.zero; // ETA will be calculated based on actual movement
+    setState(() {});
   }
 
   Future<void> _moveCameraTo(double lon, double lat) async {
@@ -150,7 +153,10 @@ class _RouteNavigatorState extends State<RouteNavigator> {
     if (_navigating) return;
     _navigating = true;
     _status = 'Navigating';
-    // tick every second to advance along the polyline
+    _distanceTraveled = 0.0;
+    _navigationStartTime = DateTime.now();
+    _lastUserPosition = null;
+    // tick every second to update based on actual user location
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
     setState(() {});
   }
@@ -298,16 +304,23 @@ class _RouteNavigatorState extends State<RouteNavigator> {
   }
 
   void _onTick() async {
-    if (!mounted) return;
-    final coords = widget.routeCoords;
-    final lastIdx = coords.length - 1;
-    if (_index >= lastIdx) {
-      // We're at (or past) the final coordinate — require device proximity
-      // (5 meters) before declaring arrival if a position getter was
-      // supplied. If no getter is provided, fall back to previous behavior.
-      final dest = coords.last;
-      final shouldArrive = await _checkArrival(dest[0], dest[1]);
-      if (shouldArrive) {
+    if (!mounted || !_navigating) return;
+    
+    final getter = widget.getCurrentPosition;
+    if (getter == null) return; // Need location callback to function properly
+    
+    try {
+      // Get current user position
+      final currentPos = await getter();
+      if (currentPos == null) return;
+      
+      final coords = widget.routeCoords;
+      final destLon = coords.last[0];
+      final destLat = coords.last[1];
+      
+      // Check arrival (within 10 meters of destination)
+      final distToEnd = _distMeters(destLon, destLat, currentPos.longitude, currentPos.latitude);
+      if (distToEnd <= 10.0) {
         _tickTimer?.cancel();
         _navigating = false;
         _status = 'Arrived';
@@ -316,57 +329,38 @@ class _RouteNavigatorState extends State<RouteNavigator> {
         setState(() {});
         return;
       }
-      // Not within proximity yet — step back to the previous segment so we
-      // can continue interpolating toward the final coordinate.
-      _index = math.max(0, lastIdx - 1);
-    }
-
-
-    // distance between current index and next point
-    final cur = coords[_index];
-    final nxt = coords[_index + 1];
-    final segDist = _distMeters(cur[0], cur[1], nxt[0], nxt[1]);
-
-    // move along the segment by speed
-    final move = _speedMetersPerSec * 1.0; // meters per tick (1s)
-    if (move >= segDist) {
-    // advance index
-      _index++;
-      _remainingMeters = math.max(0.0, _remainingMeters - segDist);
-      if (_index >= coords.length - 1) {
-        await _moveCameraTo(nxt[0], nxt[1]);
-        // Re-check arrival using device position
-        final dest = coords.last;
-        final shouldArrive = await _checkArrival(dest[0], dest[1]);
-        if (shouldArrive) {
-          _tickTimer?.cancel();
-          _navigating = false;
-          _status = 'Arrived';
-          _remainingMeters = 0.0;
-          _eta = Duration.zero;
-          setState(() {});
-          return;
-        }
-        _index = math.max(0, coords.length - 1 - 1);
+      
+      // Calculate distance traveled since last tick
+      if (_lastUserPosition != null) {
+        final distThisTick = _distMeters(
+          _lastUserPosition!.longitude,
+          _lastUserPosition!.latitude,
+          currentPos.longitude,
+          currentPos.latitude,
+        );
+        _distanceTraveled += distThisTick;
       }
+      
+      _lastUserPosition = currentPos;
+      _remainingMeters = math.max(0.0, _totalRouteMeters - _distanceTraveled);
+      
+      // Calculate ETA based on actual speed
+      if (_distanceTraveled > 0 && _navigationStartTime != null) {
+        final elapsedSeconds = DateTime.now().difference(_navigationStartTime!).inSeconds;
+        if (elapsedSeconds > 0) {
+          final actualSpeedMetersPerSec = _distanceTraveled / elapsedSeconds;
+          if (actualSpeedMetersPerSec > 0) {
+            final etaSeconds = (_remainingMeters / actualSpeedMetersPerSec).round();
+            _eta = Duration(seconds: etaSeconds);
+          }
+        }
+      }
+      
+      setState(() {});
+      await _updateNavigatorVisuals();
+    } catch (_) {
+      // Silently fail if location is unavailable
     }
-
-    else {
-      // interpolate position
-      final frac = move / segDist;
-      final lon = cur[0] + (nxt[0] - cur[0]) * frac;
-      final lat = cur[1] + (nxt[1] - cur[1]) * frac;
-      _remainingMeters = math.max(0.0, _remainingMeters - move);
-      await _moveCameraTo(lon, lat);
-    }
-
-    if (_speedMetersPerSec > 0) {
-      _eta = Duration(seconds: (_remainingMeters / _speedMetersPerSec).round());
-    }
-
-    setState(() {});
-
-    await _updateNavigatorVisuals();
   }
 
   String _formatMeters(double m) {
@@ -430,7 +424,7 @@ class _RouteNavigatorState extends State<RouteNavigator> {
                     ),
                     const SizedBox(height: 8),
                     ElevatedButton(
-                      onPressed: () => _endRouteWithConfirm(context),
+                      onPressed: _endRouteImmediate,
                       child: const Text('Clear route'),
                     ),
                   ],
