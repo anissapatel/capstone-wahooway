@@ -1,9 +1,7 @@
-// lib/map/search_controller.dart
+/// Integrated search and routing engine for the map screen.
+/// Handles place name searches (both local accessible points and Mapbox geocoding),
+/// fetches routes from ORS API, manages route points, and detects avoidance zones.
 // ignore_for_file: avoid_print
-//
-// A lightweight search + routing engine for MapScreen.
-// - Avoids name clash with Flutter's material SearchController by exporting AppSearchController.
-// - Provides: suggestions, routeCoords, routeSteps, searchPlaces(), attach(), selectSuggestion().
 
 import 'dart:convert';
 import 'dart:math' as math;

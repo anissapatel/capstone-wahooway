@@ -6,21 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'package:geolocator/geolocator.dart' as geolocator;
 
-// A small, self-contained widget that provides a "Start Route" button
-// and a simple simulated turn-by-turn progression along a provided polyline.
-//
-// Usage:
-// - Provide the route coordinates as a List<List<double>> where each inner
-//   list is [lon, lat].
-// - Provide a reference to the active `mapbox.MapboxMap` controller so the
-//   navigator can move the camera and (optionally) place a marker to show
-//   current simulated position.
-//
-// This intentionally keeps things simple and does not attempt to replace a
-// full navigation SDK. It provides animated camera movement along the route,
-// a Start/Stop button, and a small panel showing remaining distance and
-// an ETA estimate.
-
+/// A widget that provides step-by-step navigation along a pre-calculated route.
+/// Displays animated camera movement, shows remaining distance/ETA, and handles
+/// arrival detection. Supports both simulated and real device location tracking.
 class RouteNavigator extends StatefulWidget {
   final List<List<double>> routeCoords; // each entry: [lon, lat]
   final mapbox.MapboxMap? mapController;

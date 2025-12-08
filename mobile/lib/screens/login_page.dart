@@ -7,6 +7,9 @@ import 'signup_page.dart';
 import 'map_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Login screen for user authentication.
+/// Allows existing users to enter their credentials and access the map.
+/// Also provides password reset and sign-up navigation.
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -19,6 +22,8 @@ class _LoginPageState extends State<LoginPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
+  /// Authenticates the user and navigates to the map screen if successful.
+  /// Shows appropriate error messages for invalid credentials or other errors.
   Future<void> _login() async {
     if (_formKey.currentState!.validate()) {
       try {
@@ -59,6 +64,8 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  /// Sends a password reset email to the entered email address.
+  /// Shows appropriate success/error messages.
   Future<void> _forgotPassword() async {
     final email = _emailController.text.trim();
     if (email.isEmpty) {
@@ -95,6 +102,7 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  /// Navigates to the signup screen for new users.
   void _goToSignup() {
     Navigator.push(
       context,
@@ -126,7 +134,6 @@ class _LoginPageState extends State<LoginPage> {
           ),
         ],
       ),
-      // default resizeToAvoidBottomInset: true is fine
       body: LayoutBuilder(
         builder: (context, constraints) {
           return SingleChildScrollView(

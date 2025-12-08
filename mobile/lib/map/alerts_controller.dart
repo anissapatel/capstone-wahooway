@@ -6,17 +6,24 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'map_utils.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-// Broadcast stream for global alert icon size changes
+/// Manages user preferences for alert display, including icon size settings.
+/// Uses a broadcast stream to notify the app of changes to alert icon size.
 class AlertsSettings {
   static final StreamController<double> _iconSizeCtl = StreamController<double>.broadcast();
+  
+  /// Stream that emits whenever the global alert icon size changes.
   static Stream<double> get iconSizeStream => _iconSizeCtl.stream;
 
+  /// Sets the global alert icon size and persists it to local storage.
+  /// Notifies all listeners of the change via [iconSizeStream].
   static Future<void> setGlobalIconSize(double size) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble('alerts_icon_size', size);
     _iconSizeCtl.add(size);
   }
 
+  /// Loads the previously saved alert icon size from local storage.
+  /// Returns 1.0 as the default if no preference has been saved.
   static Future<double> loadGlobalIconSize() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getDouble('alerts_icon_size') ?? 1.0;
@@ -25,7 +32,8 @@ class AlertsSettings {
 
 typedef ShowDetails = void Function(String docId, Map<String, dynamic> meta);
 
-/// Manages Firestore <-> Mapbox alert pins and vote/hide logic.
+/// Manages the synchronization of Firestore alert documents with Mapbox map markers.
+/// Handles displaying alerts as clickable pins, filtering alerts, and managing user voting/hiding actions.
 class AlertsController implements mapbox.OnPointAnnotationClickListener {
   AlertsController(this._showDetails);
 
@@ -36,19 +44,21 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
   double _iconScale = 1.0;
   StreamSubscription<double>? _iconSub;
 
-  // ids/metas
+  // Maps between annotation IDs, document IDs, and metadata
   final _annIdToDoc = <String, String>{};
   final _docToAnn = <String, mapbox.PointAnnotation>{};
   final _meta = <String, Map<String, dynamic>>{};
 
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
 
+  /// Attaches this controller to a Mapbox map and starts listening for alert updates.
+  /// Must be called before the controller can function.
   Future<void> attach({required mapbox.MapboxMap map}) async {
     _map = map;
     _manager = await _map!.annotations.createPointAnnotationManager();
-    // 2.12.0 supports add*, but not remove*
     _manager?.addOnPointAnnotationClickListener(this);
-    // load persisted icon size and subscribe to changes
+    
+    // Load and listen to icon size changes
     try {
       _iconScale = await AlertsSettings.loadGlobalIconSize();
     } catch (_) {}
@@ -60,12 +70,13 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
     _watchAlerts();
   }
 
+  /// Detaches this controller from the map and stops listening for updates.
+  /// Cleans up all markers and resources.
   Future<void> detach() async {
-    // No removeOnPointAnnotationClickListener in 2.12.0 — just stop our stream and clear pins.
     await _sub?.cancel();
     _sub = null;
 
-    // Best-effort cleanup of annotations
+    // Clean up all annotations from the map
     if (_manager != null && _docToAnn.isNotEmpty) {
       for (final ann in _docToAnn.values) {
         try {
@@ -84,23 +95,23 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
     } catch (_) {}
   }
 
+  /// Returns the metadata for a specific alert document, or null if not found.
   Map<String, dynamic>? metaFor(String docId) => _meta[docId];
 
-  /// Get all active alerts as a list
-  /// Each alert is a Map with: docId, title, description, lat, lon, etc.
+  /// Returns all active alerts as a list of alert metadata dictionaries.
+  /// Each alert contains: docId, title, description, lat, lon, resolvedBy, hiddenFor, etc.
   List<Map<String, dynamic>> getAllAlerts() {
     return _meta.values.toList();
   }
 
-  /// Get all non-elevator alerts (alerts that should be avoided)
-  /// Filters out alerts containing "elevator" keyword
+  /// Returns all active alerts that don't contain "elevator" in their title, description, or location.
+  /// Useful for filtering out elevator-related alerts from route avoidance calculations.
   List<Map<String, dynamic>> getNonElevatorAlerts() {
     return _meta.values.where((alert) {
       final title = (alert['title'] ?? '').toString().toLowerCase();
       final description = (alert['description'] ?? '').toString().toLowerCase();
       final specificLocation = (alert['specificLocation'] ?? '').toString().toLowerCase();
       
-      // Skip alerts that contain "elevator" anywhere in the text
       final containsElevator = title.contains('elevator') ||
           description.contains('elevator') ||
           specificLocation.contains('elevator');
@@ -109,7 +120,8 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
     }).toList();
   }
 
-  // ---------- Firestore stream -> pins ----------
+  /// Subscribes to Firestore alert documents and syncs them to the map as markers.
+  /// Filters alerts based on closure status and user's hide-for-me preferences.
   void _watchAlerts() {
     final uid = FirebaseAuth.instance.currentUser?.uid;
 
@@ -124,11 +136,11 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
       for (final doc in snap.docs) {
         final data = doc.data();
 
-        // Globally closed?
+        // Skip if globally closed
         final isClosed = (data['isClosed'] as bool?) ?? false;
         if (isClosed) continue;
 
-        // Hidden for me?
+        // Skip if hidden for current user
         final hiddenFor = Map<String, dynamic>.from(data['hiddenFor'] ?? {});
         if (uid != null && hiddenFor[uid] == true) continue;
 
@@ -137,6 +149,7 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
 
         keep.add(doc.id);
 
+        // Store alert metadata for later retrieval
         _meta[doc.id] = {
           'docId': doc.id,
           'title': (data['title'] ?? 'Alert').toString(),
@@ -153,7 +166,7 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
         await _ensureMarker(doc.id, gp.latitude, gp.longitude);
       }
 
-      // Remove stale pins
+      // Remove markers for alerts that no longer exist or are filtered out
       for (final id in List<String>.from(_docToAnn.keys)) {
         if (!keep.contains(id)) {
           final ann = _docToAnn[id];
@@ -170,10 +183,12 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
     });
   }
 
+  /// Ensures a marker exists on the map for the given alert.
+  /// If the marker already exists, does nothing.
   Future<void> _ensureMarker(String docId, double lat, double lon) async {
     if (_manager == null || _docToAnn.containsKey(docId)) return;
 
-    final bytes = await makeAlertIcon(); // yellow "!" icon png bytes
+    final bytes = await makeAlertIcon();
     final opts = mapbox.PointAnnotationOptions(
       geometry: mapbox.Point(coordinates: mapbox.Position(lon, lat)),
       image: bytes,
@@ -182,13 +197,15 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
 
     final ann = await _manager!.create(opts);
     _docToAnn[docId] = ann;
-    _annIdToDoc[ann.id] = docId; // ids are String in 2.12.0
-    }
+    _annIdToDoc[ann.id] = docId;
+  }
 
+  /// Rebuilds all alert markers with the new icon size when the user changes the setting.
   Future<void> _onIconSizeChanged(double size) async {
     if (_manager == null) return;
     _iconScale = size;
-    // Recreate all annotations with new size
+    
+    // Remove all old markers
     final ids = _docToAnn.keys.toList();
     for (final id in ids) {
       final ann = _docToAnn[id];
@@ -199,7 +216,7 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
       _annIdToDoc.removeWhere((k, v) => v == id);
     }
 
-    // Re-add from metadata
+    // Re-add all markers with new size
     for (final entry in _meta.entries) {
       final d = entry.value;
       final lat = (d['lat'] as num?)?.toDouble();
@@ -211,7 +228,7 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
     }
   }
 
-  // ---------- Clicks ----------
+  /// Handles user taps on alert markers, calling the details callback.
   @override
   void onPointAnnotationClick(mapbox.PointAnnotation annotation) {
     final id = _annIdToDoc[annotation.id];
@@ -221,9 +238,10 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
     _showDetails(id, meta);
   }
 
-  // ---------- Votes / hide-for-me ----------
-  /// mark=true: add my vote + hide only for me
-  /// mark=false: remove my vote + show back for me
+  /// Marks an alert as resolved/unresolved for the current user.
+  /// When [mark] is true: adds the user's vote and hides the alert for them.
+  /// When [mark] is false: removes the user's vote and unhides the alert.
+  /// Alerts are auto-closed globally when 2+ distinct users mark them as resolved.
   Future<void> voteResolved({
     required String docId,
     required bool mark,
@@ -242,15 +260,18 @@ class AlertsController implements mapbox.OnPointAnnotationClickListener {
       final hiddenFor = Map<String, dynamic>.from(data['hiddenFor'] ?? {});
 
       if (mark) {
+        // Add user's vote and hide for them
         if (!resolvedBy.contains(uid)) resolvedBy.add(uid);
-        hiddenFor[uid] = true; // hide for-me immediately
+        hiddenFor[uid] = true;
       } else {
+        // Remove user's vote and show for them
         resolvedBy.removeWhere((e) => e == uid);
         hiddenFor.remove(uid);
       }
 
+      // Alert is closed when 2+ distinct users have voted it as resolved
       final resolvedCount = resolvedBy.toSet().length;
-      final isClosed = resolvedCount >= 2; // 2 distinct users -> hide for all
+      final isClosed = resolvedCount >= 2;
 
       tx.update(ref, {
         'resolvedBy': resolvedBy,

@@ -4,6 +4,8 @@ import '../widgets/wahoo_logo.dart';
 import '../theme_controller.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+/// Account creation screen for new users.
+/// Allows users to register with email and password.
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
 
@@ -16,12 +18,15 @@ class _SignupPageState extends State<SignupPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
+  /// Validates the form and attempts to create a new account.
   void _signup() {
     if (_formKey.currentState!.validate()) {
       _createAccount();
     }
   }
 
+  /// Creates a new user account with the provided email and password.
+  /// Shows appropriate success/error messages based on the result.
   Future<void> _createAccount() async {
     try {
       await FirebaseAuthService.signUp(
@@ -114,7 +119,6 @@ class _SignupPageState extends State<SignupPage> {
 
                     const SizedBox(height: 18),
 
-                    // EMAIL
                     TextFormField(
                       controller: _emailController,
                       textInputAction: TextInputAction.next,
@@ -123,7 +127,6 @@ class _SignupPageState extends State<SignupPage> {
                     ),
                     const SizedBox(height: 15),
 
-                    // PASSWORD
                     TextFormField(
                       controller: _passwordController,
                       obscureText: true,
@@ -135,7 +138,6 @@ class _SignupPageState extends State<SignupPage> {
 
                     const SizedBox(height: 20),
 
-                    // BUTTON
                     ElevatedButton(
                       onPressed: _signup,
                       style: ElevatedButton.styleFrom(

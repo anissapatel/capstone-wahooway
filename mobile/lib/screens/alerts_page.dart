@@ -12,6 +12,9 @@ import 'profile_page.dart';
 import '../widgets/taskbar.dart';
 import '../map_picker.dart';
 
+/// Alert reporting and management screen.
+/// Allows users to create new accessibility alerts, view existing ones,
+/// and manage alert visibility and resolution status.
 class AlertsPage extends StatefulWidget {
   const AlertsPage({super.key});
 

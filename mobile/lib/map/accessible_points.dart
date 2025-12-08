@@ -1,13 +1,10 @@
-// lib/map/accessible_points.dart
-//
-// Utility for loading and searching accessible entrance points
-// from Engineering_Way_Buildings.geojson
-
+// Loads and manages accessible building entrance points from GeoJSON
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, compute;
 
-/// Top-level helper for parsing GeoJSON in an isolate.
+/// Parses GeoJSON features and extracts Point geometries with names.
+/// This function runs in an isolate to avoid blocking the UI thread during large file parsing.
 List<Map<String, dynamic>> _parseAccessiblePoints(String jsonString) {
   final data = json.decode(jsonString) as Map<String, dynamic>;
   final features = (data['features'] as List<dynamic>? ?? []);
@@ -36,7 +33,8 @@ List<Map<String, dynamic>> _parseAccessiblePoints(String jsonString) {
   }
   return out;
 }
-/// Represents an accessible entrance point
+
+/// Represents a single accessible entrance point on campus with location and metadata.
 class AccessiblePoint {
   final String name;
   final double lon;
@@ -52,7 +50,8 @@ class AccessiblePoint {
     this.properties,
   });
 
-  /// Convert to Mapbox-style feature for compatibility with search suggestions
+  /// Converts this accessible point to a Mapbox-compatible feature object
+  /// for seamless integration with map search and routing features.
   Map<String, dynamic> toMapboxFeature() {
     return {
       'type': 'Feature',
@@ -74,12 +73,15 @@ class AccessiblePoint {
   }
 }
 
-/// Loads and manages accessible entrance points
+/// Manages the loading and searching of accessible entrance points.
+/// Points are loaded once from the GeoJSON asset file and cached in memory.
 class AccessiblePoints {
   static List<AccessiblePoint>? _points;
   static bool _loaded = false;
 
-  /// Load accessible entrance points from GeoJSON file
+  /// Loads all accessible entrance points from the Engineering_Way_Buildings.geojson asset file.
+  /// Uses a background isolate to avoid blocking the UI thread.
+  /// Safe to call multiple times - only loads once.
   static Future<void> loadPoints() async {
     if (_loaded) return;
 
@@ -105,9 +107,8 @@ class AccessiblePoints {
     }
   }
 
- 
-
-  /// Get all loaded points
+  /// Returns all loaded accessible points.
+  /// Throws [StateError] if [loadPoints] hasn't been called yet.
   static List<AccessiblePoint> getPoints() {
     if (!_loaded) {
       throw StateError('Accessible points not loaded. Call loadPoints() first.');
@@ -115,7 +116,9 @@ class AccessiblePoints {
     return _points ?? [];
   }
 
-  /// Search points by name (case-insensitive, partial match)
+  /// Searches accessible points by name using case-insensitive partial matching.
+  /// Results are sorted by relevance: exact matches first, then matches by word prefix,
+  /// then by position in the name, and finally alphabetically.
   static List<AccessiblePoint> searchPoints(String query) {
     if (!_loaded || _points == null) {
       return [];
@@ -126,21 +129,21 @@ class AccessiblePoints {
       return [];
     }
 
-    // Find matches (case-insensitive, partial match)
+    // Find all points that match the query (case-insensitive, partial match)
     final matches = _points!.where((point) {
       final nameLower = point.name.toLowerCase();
-      // Check if query matches name
+      // Check if query matches name directly
       if (nameLower.contains(queryLower)) {
         return true;
       }
-      // Also check if any word in the name matches
+      // Also check if any word in the name matches the query
       final nameWords = nameLower.split(RegExp(r'[\s-]+'));
       final queryWords = queryLower.split(RegExp(r'[\s-]+'));
       return queryWords.any((qWord) =>
           nameWords.any((nWord) => nWord.contains(qWord) || nWord.startsWith(qWord)));
     }).toList();
 
-    // Sort by relevance (exact matches first, then by position in name)
+    // Sort results by relevance to show most relevant matches first
     matches.sort((a, b) {
       final aName = a.name.toLowerCase();
       final bName = b.name.toLowerCase();
@@ -153,21 +156,21 @@ class AccessiblePoints {
       if (aName.startsWith(queryLower) && !bName.startsWith(queryLower)) return -1;
       if (!aName.startsWith(queryLower) && bName.startsWith(queryLower)) return 1;
       
-      // Otherwise, sort by position of match
+      // Otherwise, sort by position of match in the name
       final aIndex = aName.indexOf(queryLower);
       final bIndex = bName.indexOf(queryLower);
       if (aIndex != bIndex) {
         return aIndex.compareTo(bIndex);
       }
       
-      // Finally, sort alphabetically
+      // Finally, sort alphabetically as tiebreaker
       return aName.compareTo(bName);
     });
 
     return matches;
   }
 
-  /// Convert search results to Mapbox-style features for compatibility
+  /// Converts search results to Mapbox-compatible feature format for unified handling with Mapbox search results.
   static List<Map<String, dynamic>> searchAsMapboxFeatures(String query) {
     final points = searchPoints(query);
     return points.map((point) => point.toMapboxFeature()).toList();

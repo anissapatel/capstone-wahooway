@@ -24,6 +24,10 @@ import '../widgets/wahoo_logo.dart';
 import '../map/alerts_controller.dart';
 import '../map/search_controller.dart' as appsearch;
 
+/// Main map screen of the WahooWay application.
+/// Displays an interactive Mapbox map with accessible routing, alerts, favorites,
+/// location search, and turn-by-turn navigation.
+/// Integrates with Firebase for alerts and user preferences.
 class MapScreen extends StatefulWidget {
   final double? focusLat;
   final double? focusLon;

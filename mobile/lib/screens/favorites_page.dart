@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../services/favoriting.dart';
 
+/// Displays a list of the user's saved favorite routes.
+/// Users can tap a favorite to select it for navigation or delete it from their collection.
 class FavoritesPage extends StatelessWidget {
   const FavoritesPage({super.key});
 
@@ -25,7 +27,7 @@ class FavoritesPage extends StatelessWidget {
 
           return ListView.separated(
             itemCount: docs.length,
-            separatorBuilder: (_, __) => Divider(height: 1),
+            separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (context, i) {
               final data = docs[i].data();
               final locationName = data["name"] ?? "Unnamed Location";
@@ -38,7 +40,7 @@ class FavoritesPage extends StatelessWidget {
                       FavoritesService.deleteFavorite(docs[i].id),
                 ),
                 onTap: () {
-                  Navigator.pop(context, data); // Return selected location
+                  Navigator.pop(context, data); // Return selected location to caller
                 },
               );
             },

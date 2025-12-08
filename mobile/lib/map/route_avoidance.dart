@@ -1,13 +1,6 @@
-// lib/map/route_avoidance.dart
-//
-// Utility for detecting route intersections with avoidance zones
-// and calculating via points to route around obstacles.
-//
-// This implements the heuristic approach mentioned in the GitHub comment:
-// - Check if route intersects avoidance LineStrings (with isValid: false)
-// - If yes, calculate via points around obstacles
-// - Recalculate route with via points
-
+/// Utility for detecting and routing around accessibility obstacles.
+/// Loads GeoJSON-defined avoidance zones (inaccessible building sections, etc.)
+/// and calculates alternative route waypoints to navigate around them.
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/services.dart';

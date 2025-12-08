@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../services/firebase_auth_service.dart';
 
+/// Button widget that allows users to save/unsave routes to their favorites.
+/// Displays a toggleable icon that synchronizes with Firestore to persist
+/// saved routes across app sessions.
 class FavoriteRouteButton extends StatefulWidget {
+  /// Route coordinates as a list of [lon, lat] pairs representing the polyline.
   final List<dynamic> routeCoords;
+  /// Display name for the route to be saved in favorites.
   final String routeName;
 
   const FavoriteRouteButton({
@@ -16,8 +21,11 @@ class FavoriteRouteButton extends StatefulWidget {
   State<FavoriteRouteButton> createState() => _FavoriteRouteButtonState();
 }
 
+/// Maintains the favorite status and Firestore synchronization for a route.
 class _FavoriteRouteButtonState extends State<FavoriteRouteButton> {
+  /// Whether the route is currently saved to the user's favorites.
   bool isSaved = false;
+  /// Firestore document ID of the saved route, used for deletion.
   String? savedDocId;
 
   @override
@@ -26,7 +34,9 @@ class _FavoriteRouteButtonState extends State<FavoriteRouteButton> {
     _checkIfSaved();
   }
 
-  /// Checks Firestore to see if this route is already saved
+  /// Queries Firestore to check if the current route matches any saved favorite.
+  /// Compares the end coordinates (destination) of the route with stored routes.
+  /// Updates the UI state to reflect whether this route is already saved.
   Future<void> _checkIfSaved() async {
     final uid = FirebaseAuthService.currentUser?.uid;
     if (uid == null) return;
@@ -54,6 +64,10 @@ class _FavoriteRouteButtonState extends State<FavoriteRouteButton> {
     }
   }
 
+  /// Toggles the favorite status of the current route.
+  /// When saving: stores the route's end coordinates, route data, and timestamp to Firestore.
+  /// When removing: deletes the route document from Firestore and clears the saved reference.
+  /// Displays a confirmation snackbar for both actions.
   Future<void> _toggle() async {
     final uid = FirebaseAuthService.currentUser?.uid;
     if (uid == null) return;

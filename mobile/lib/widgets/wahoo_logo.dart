@@ -1,8 +1,15 @@
 import 'package:flutter/material.dart';
 import '../theme_controller.dart';
 
+/// UVA WahooWay logo widget that adapts to light/dark theme.
+/// Displays the white logo in dark mode and the blue logo in light mode.
+/// Supports customizable height and opacity for flexible UI placement.
 class WahooLogo extends StatelessWidget {
+  /// Height of the logo image in logical pixels.
+  /// Defaults to 40.
   final double height;
+  /// Opacity level of the logo, ranging from 0.0 (transparent) to 1.0 (opaque).
+  /// Defaults to 1.0 (fully opaque).
   final double opacity;
 
   const WahooLogo({

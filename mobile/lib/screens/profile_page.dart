@@ -10,6 +10,9 @@ import '../widgets/wahoo_logo.dart';
 import 'map_screen.dart';
 import 'alerts_page.dart';
 
+/// User profile management screen.
+/// Displays and allows users to edit their profile information,
+/// including username, photo, and routing preferences (wheelchair/standard).
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 
@@ -36,6 +39,8 @@ class _ProfilePageState extends State<ProfilePage> {
     _bootstrap();
   }
 
+  /// Loads the user's profile information from Firebase and local storage.
+  /// Redirects to login if no user is authenticated.
   Future<void> _bootstrap() async {
     final user = FirebaseAuthService.currentUser;
     if (user == null) {
