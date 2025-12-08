@@ -1,10 +1,10 @@
-WahooWay - Accessible Navigation for UVA
+# WahooWay - Accessible Navigation for UVA
 WahooWay is a campus navigation app designed to help users (especially those with mobility needs) navigate the University of Virginia campus using wheelchair-accessible paths, elevator awareness, alerts/obstacles, and real-time routing.
 
 Users can select routing mode (wheelchair / crutches / walking), avoid steep terrain, and view user-generated accessibility alerts on campus buildings and paths.
 
 
-Team Members
+## Team Members
 1. Caitlin Fram (mvn5yd)
 2. Ethan Nguyen (bga6xn)
 3. Karina Yakubisin (yby5pg)
@@ -20,7 +20,7 @@ Building the Mobile App:
 Run the App in an optimized release mode (still connected to device):
 `flutter run --release`
 
-Installation Instructions
+## Installation Instructions
 
 1. Android Studio Setup
     - Download and install **Android Studio**: https://developer.android.com/studio
@@ -33,7 +33,7 @@ Installation Instructions
       3. Select **Android 14.0 ("UpsideDownCake")**
       4. After it’s created, click **Play ▶** to start the emulator.
 
-    You should keep the emulator running when you launch the Flutter app.
+         _You should keep the emulator running when you launch the Flutter app._
 
     **(b) Connect a physical Android Device via cord.**
       1. Open **Settings** on your Android device.
@@ -70,7 +70,7 @@ Installation Instructions
       `flutter run --release`
 
 
-Testing Account
+## Testing Account
 
 Email: test@gmail.com
 
@@ -95,7 +95,7 @@ Usage Instructions
     - Alert will appear for all users
 
 
-Key Features
+## Key Features
 - Accessibility-focused routing
 - Mapbox navigation
 - Firebase user authentication
