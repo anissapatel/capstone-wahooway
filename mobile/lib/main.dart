@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'firebase_options.dart';
+import 'services/firebase_options.dart';
 import 'package:device_preview/device_preview.dart';
-import 'map.dart'; // defines MapScreen
+import 'screens/map_screen.dart'; // defines MapScreen
 import 'theme_controller.dart';
-import 'login_page.dart';
+import 'screens/login_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';

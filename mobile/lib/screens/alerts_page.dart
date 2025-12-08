@@ -4,13 +4,13 @@ import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
-import 'firebase_auth_service.dart';
-import 'map/alerts_controller.dart' as alerts_ctl;
+import '../services/firebase_auth_service.dart';
+import '../map/alerts_controller.dart' as alerts_ctl;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'map.dart';
+import 'map_screen.dart';
 import 'profile_page.dart';
-import 'widgets/taskbar.dart';
-import 'map_picker.dart';
+import '../widgets/taskbar.dart';
+import '../map_picker.dart';
 
 class AlertsPage extends StatefulWidget {
   const AlertsPage({super.key});
@@ -425,9 +425,9 @@ class _AlertsPageState extends State<AlertsPage> {
               const Text('Alert marker size on map'),
               Slider(
                 value: _alertIconSize,
-                min: 0.5,
-                max: 2.0,
-                divisions: 15,
+                min: 0.1,
+                max: 1.5,
+                divisions: 14,
                 label: _alertIconSize.toStringAsFixed(2),
                 onChanged: (v) async {
                   setState(() => _alertIconSize = v);

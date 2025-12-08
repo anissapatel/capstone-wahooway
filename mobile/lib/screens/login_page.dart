@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'firebase_auth_service.dart';
-import 'widgets/wahoo_logo.dart';
-import 'theme_controller.dart';
+import '../services/firebase_auth_service.dart';
+import '../widgets/wahoo_logo.dart';
+import '../theme_controller.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'signup_page.dart';
-import 'map.dart';
+import 'map_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class LoginPage extends StatefulWidget {

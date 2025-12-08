@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'firebase_auth_service.dart';
-import 'widgets/wahoo_logo.dart';
-import 'theme_controller.dart';
+import '../services/firebase_auth_service.dart';
+import '../widgets/wahoo_logo.dart';
+import '../theme_controller.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class SignupPage extends StatefulWidget {

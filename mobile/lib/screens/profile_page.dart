@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-import 'firebase_auth_service.dart';
+import '../services/firebase_auth_service.dart';
 import 'login_page.dart';
-import 'widgets/taskbar.dart';
-import 'widgets/wahoo_logo.dart';
-import 'map.dart';
+import '../widgets/taskbar.dart';
+import '../widgets/wahoo_logo.dart';
+import 'map_screen.dart';
 import 'alerts_page.dart';
 
 class ProfilePage extends StatefulWidget {

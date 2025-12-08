@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'favoriting.dart';
+import '../services/favoriting.dart';
 
 class FavoritesPage extends StatelessWidget {
   const FavoritesPage({super.key});

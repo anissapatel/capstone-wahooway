@@ -9,20 +9,20 @@ import 'package:geolocator/geolocator.dart' as geolocator;
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../login_page.dart';
-import '../route_navigator.dart';
+import 'login_page.dart';
+import '../map/route_navigator.dart';
 import '../widgets/taskbar.dart';
-import '../profile_page.dart';
-import '../alerts_page.dart';
-import '../firebase_auth_service.dart';
+import 'profile_page.dart';
+import 'alerts_page.dart';
+import '../services/firebase_auth_service.dart';
 import '../theme_controller.dart';
-import '../favorites_page.dart';
+import 'favorites_page.dart';
 import '../widgets/favorite_route_button.dart';
 import '../widgets/wahoo_logo.dart';
 
 
-import 'alerts_controller.dart';
-import 'search_controller.dart' as appsearch;
+import '../map/alerts_controller.dart';
+import '../map/search_controller.dart' as appsearch;
 
 class MapScreen extends StatefulWidget {
   final double? focusLat;
