@@ -68,7 +68,7 @@ Installation Instructions
       cd mobile
       flutter pub get
     - run
-      flutter run
+      flutter run --release
 
 
 Testing Account
@@ -118,6 +118,8 @@ Technical
 - ChatGPT (OpenAI)
 - Github Copilot
 - Cursor AI
+
+
 License
 Academic project for UVA CS4971 – Accessible Navigation Systems.
 All rights reserved for educational use
