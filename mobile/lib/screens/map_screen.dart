@@ -309,10 +309,22 @@ class _MapScreenState extends State<MapScreen> {
               left: 0,
               right: 0,
               child: Center(
-                child: FilledButton.tonalIcon(
-                  icon: const Icon(Icons.my_location),
-                  label: const Text('Center'),
-                  onPressed: () async {
+                child: Builder(
+                  builder: (context) {
+                    final theme = Theme.of(context);
+                    final isDark = theme.brightness == Brightness.dark;
+                    return FilledButton.tonalIcon(
+                      icon: const Icon(Icons.my_location),
+                      label: Text(
+                        'Center',
+                        style: TextStyle(
+                          color: isDark ? Colors.white : null,
+                        ),
+                      ),
+                      style: FilledButton.styleFrom(
+                        foregroundColor: isDark ? Colors.white : null,
+                      ),
+                      onPressed: () async {
                     // Center once on user location without enabling follow
                     geolocator.Position? pos = _latestPos;
                     if (pos == null) {
@@ -342,6 +354,8 @@ class _MapScreenState extends State<MapScreen> {
                     _weAreMoving = false;
                     // Do not enable follow; this is a one-time center.
                     if (mounted) setState(() {});
+                  },
+                );
                   },
                 ),
               ),
@@ -390,16 +404,30 @@ class _MapScreenState extends State<MapScreen> {
               left: 0,
               right: 0,
               child: Center(
-                child: FilledButton.tonalIcon(
-                  onPressed: () async {
-                    if (_navFollowing) {
-                      await _showRouteOverview();
-                    } else {
-                      await _resumeNavFollow();
-                    }
+                child: Builder(
+                  builder: (context) {
+                    final theme = Theme.of(context);
+                    final isDark = theme.brightness == Brightness.dark;
+                    return FilledButton.tonalIcon(
+                      onPressed: () async {
+                        if (_navFollowing) {
+                          await _showRouteOverview();
+                        } else {
+                          await _resumeNavFollow();
+                        }
+                      },
+                      icon: Icon(_navFollowing ? Icons.map : Icons.my_location),
+                      label: Text(
+                        _navFollowing ? 'View Route' : 'Follow Me',
+                        style: TextStyle(
+                          color: isDark ? Colors.white : null,
+                        ),
+                      ),
+                      style: FilledButton.styleFrom(
+                        foregroundColor: isDark ? Colors.white : null,
+                      ),
+                    );
                   },
-                  icon: Icon(_navFollowing ? Icons.map : Icons.my_location),
-                  label: Text(_navFollowing ? 'View Route' : 'Follow Me'),
                 ),
               ),
             ),

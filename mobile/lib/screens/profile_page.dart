@@ -382,17 +382,35 @@ class _ProfilePageState extends State<ProfilePage> {
                   Row(
                     children: [
                       Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: _saving ? null : _save,
-                          icon: _saving
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.save),
-                          label: Text(_saving ? 'Saving...' : 'Save'),
+                        child: Builder(
+                          builder: (context) {
+                            final theme = Theme.of(context);
+                            final isDark = theme.brightness == Brightness.dark;
+                            return ElevatedButton.icon(
+                              onPressed: _saving ? null : _save,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: isDark
+                                    ? const Color(0xFFE57200) // UVA Orange
+                                    : const Color(0xFF1A2644), // UVA Blue
+                                foregroundColor: isDark
+                                    ? Colors.black // Black text in dark mode
+                                    : Colors.white, // White text in light mode
+                              ),
+                              icon: _saving
+                                  ? SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        valueColor: AlwaysStoppedAnimation<Color>(
+                                          isDark ? Colors.black : Colors.white,
+                                        ),
+                                      ),
+                                    )
+                                  : const Icon(Icons.save),
+                              label: Text(_saving ? 'Saving...' : 'Save'),
+                            );
+                          },
                         ),
                       ),
                     ],

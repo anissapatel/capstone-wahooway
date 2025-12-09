@@ -70,10 +70,11 @@ class _AlertsPageState extends State<AlertsPage> {
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(now.year - 5),
+      initialDate: _selectedDate.isBefore(today) ? today : _selectedDate,
+      firstDate: today, // Only allow today and future dates
       lastDate: DateTime(now.year + 5),
     );
     if (picked != null) setState(() => _selectedDate = picked);
